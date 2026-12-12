@@ -468,8 +468,11 @@ parser.add_argument(
 cp config/live.example.yaml config/live.yaml
 python scripts/run_live_momentum.py --config config/live.yaml --check   # 只读检查，不下单
 python scripts/run_live_momentum.py --config config/live.yaml --account # 看余额/挂单/成交
+python scripts/run_live_momentum.py --config config/live.yaml --flatten-testnet # 仅 testnet：卖出全部 BTC
 python scripts/run_live_momentum.py --config config/live.yaml --once
 ```
+
+**testnet 提示：** testnet.binance.vision 登录后只有 API Key 管理页，没有 Wallet/交易界面；请用 `--account` 查看余额，用 `--flatten-testnet` 卖掉初始赠送的 BTC，然后再启动机器人。
 
 **testnet / live：**
 

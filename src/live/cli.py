@@ -9,9 +9,11 @@ import sys
 
 from live.config import LiveConfig, load_config
 from live.engine import LiveMomentumEngine
+from live.exchange.base import round_step_down
 from live.exchange.binance import BinanceClient
 from live.exchange.okx import OKXClient
 from live.exchange.paper import PaperExchange
+from live.models import OrderRequest
 from live.state import EngineState, load_state, save_state
 
 LOGGER = logging.getLogger("live.cli")
@@ -80,6 +82,35 @@ def run_check(config: LiveConfig, exchange) -> None:
     print(f"last closed candle: {last} close={close}")
 
 
+def flatten_testnet(config: LiveConfig, exchange) -> None:
+    """Market-sell the entire base balance on testnet only."""
+    if config.mode != "testnet":
+        raise SystemExit("--flatten-testnet is only allowed in testnet mode")
+    balances = exchange.get_balances()
+    base = balances.get(config.base_currency)
+    instrument = exchange.get_instrument(config.symbol)
+    quantity = round_step_down(base.free if base else 0.0, instrument.step_size)
+    print(
+        f"testnet flatten: {config.symbol} base="
+        f"{base.free if base else 0.0:.8f} sellable={quantity:.8f}"
+    )
+    if quantity <= 0:
+        print("No base balance to sell.")
+        return
+    result = exchange.place_market_order(
+        OrderRequest(
+            symbol=config.symbol,
+            side="SELL",
+            quantity=quantity,
+            client_order_id="manual-flatten",
+        )
+    )
+    print(
+        f"order={result.order_id} status={result.status} "
+        f"executed={result.executed_qty:.8f} avg_price={result.avg_price:.8f}"
+    )
+
+
 def run_account(config: LiveConfig, exchange) -> None:
     """Print balances, open orders, and recent fills without trading."""
     balances = exchange.get_balances()
@@ -143,6 +174,11 @@ def parse_arguments(argv=None):
         help="Read-only account view: balances, open orders, recent fills",
     )
     parser.add_argument(
+        "--flatten-testnet",
+        action="store_true",
+        help="Testnet only: market-sell the entire base balance (does not touch state)",
+    )
+    parser.add_argument(
         "--confirm-live",
         action="store_true",
         help="Required together with LIVE_TRADING_ENABLED=1 to place real orders",
@@ -168,6 +204,9 @@ def main(argv=None) -> None:
     Path("data/live").mkdir(parents=True, exist_ok=True)
 
     exchange = build_exchange(config)
+    if args.flatten_testnet:
+        flatten_testnet(config, exchange)
+        return
     if args.check:
         run_check(config, exchange)
         return

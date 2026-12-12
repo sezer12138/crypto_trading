@@ -108,6 +108,10 @@ volatility-target sizing cannot drift from the validated logic.
 - Instrument filters: `lotSz`, `minSz`; the bot also enforces a configurable minimum notional.
 - Client order IDs: `clOrdId` (alphanumeric, at most 32 characters); query by `clOrdId`.
 
+The Binance Spot Testnet web console is an API-key management page, not a full exchange UI;
+use the read-only `--account` view and the testnet-only `--flatten-testnet` helper instead of
+looking for a wallet page.
+
 ### 3.3 Paper venue
 
 `PaperExchange` wraps the Binance public candle feed and maintains a local quote/base balance.

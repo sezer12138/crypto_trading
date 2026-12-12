@@ -122,3 +122,46 @@ def test_account_mode_is_read_only(tmp_path, monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "open_orders: 1" in output
     assert "recent_fills: 1" in output
+
+
+def test_flatten_testnet_sells_entire_base_balance(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    import live.cli as cli
+
+    path = _write_config(tmp_path, mode="testnet")
+    placed = []
+
+    class FakeExchange:
+        def get_balances(self):
+            return {
+                "USDT": SimpleNamespace(free=1000.0),
+                "BTC": SimpleNamespace(free=1.0),
+            }
+
+        def get_instrument(self, symbol):
+            return SimpleNamespace(step_size=0.001, min_qty=0.001, min_notional=5.0)
+
+        def place_market_order(self, request):
+            placed.append(request)
+            return SimpleNamespace(
+                order_id="flatten-1", status="FILLED", executed_qty=1.0, avg_price=48000.0
+            )
+
+    monkeypatch.setattr(cli, "build_exchange", lambda config: FakeExchange())
+
+    cli.main(["--config", str(path), "--mode", "testnet", "--flatten-testnet"])
+
+    assert len(placed) == 1
+    assert placed[0].side == "SELL"
+    assert placed[0].quantity == 1.0
+    assert "status=FILLED" in capsys.readouterr().out
+
+
+def test_flatten_is_rejected_outside_testnet(tmp_path, monkeypatch):
+    import live.cli as cli
+
+    path = _write_config(tmp_path, mode="paper")
+    monkeypatch.setattr(cli, "build_exchange", lambda config: object())
+
+    with pytest.raises(SystemExit):
+        cli.main(["--config", str(path), "--mode", "paper", "--flatten-testnet"])
