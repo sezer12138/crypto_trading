@@ -47,3 +47,11 @@ class ExchangeClient(ABC):
     def set_mark_price(self, price: float) -> None:
         """Update a reference price for paper venues; live venues ignore it."""
         return None
+
+    def get_open_orders(self, symbol: str) -> list:
+        """Return open orders when the venue supports it."""
+        return []
+
+    def get_recent_trades(self, symbol: str, limit: int = 20) -> list:
+        """Return recent fills when the venue supports it."""
+        return []

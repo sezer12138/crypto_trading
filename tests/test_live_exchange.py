@@ -97,3 +97,21 @@ def test_paper_buy_and_sell_updates_balances():
     assert sell.executed_qty == pytest.approx(0.999)
     assert paper.base_free == pytest.approx(0.0)
     assert paper.quote_free > 1000.0
+
+
+def test_binance_read_only_order_views_use_signed_endpoints(monkeypatch):
+    client = BinanceClient(api_key="key", api_secret="secret")
+    calls = []
+
+    def fake_signed(method, path, params):
+        calls.append((method, path, params))
+        if path == "/api/v3/openOrders":
+            return [{"orderId": 1}]
+        return [{"id": 2}]
+
+    monkeypatch.setattr(client, "_signed_request", fake_signed)
+
+    assert client.get_open_orders("BTCUSDT") == [{"orderId": 1}]
+    assert client.get_recent_trades("BTCUSDT", limit=5) == [{"id": 2}]
+    assert calls[0][:2] == ("GET", "/api/v3/openOrders")
+    assert calls[1][2]["limit"] == 5

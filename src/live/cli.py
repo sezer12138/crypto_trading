@@ -1,6 +1,7 @@
 """Command-line entry point for the live Momentum bot."""
 
 import argparse
+import json
 import logging
 import os
 from pathlib import Path
@@ -79,6 +80,27 @@ def run_check(config: LiveConfig, exchange) -> None:
     print(f"last closed candle: {last} close={close}")
 
 
+def run_account(config: LiveConfig, exchange) -> None:
+    """Print balances, open orders, and recent fills without trading."""
+    balances = exchange.get_balances()
+    quote = balances.get(config.quote_currency)
+    base = balances.get(config.base_currency)
+    print(f"exchange={config.exchange} mode={config.mode} symbol={config.symbol}")
+    print(
+        f"balances: {config.quote_currency}="
+        f"{quote.free if quote else 0.0:.8f} "
+        f"{config.base_currency}={base.free if base else 0.0:.8f}"
+    )
+    open_orders = exchange.get_open_orders(config.symbol)
+    print(f"open_orders: {len(open_orders)}")
+    for order in open_orders:
+        print(json.dumps(order, default=str, ensure_ascii=False))
+    trades = exchange.get_recent_trades(config.symbol, limit=20)
+    print(f"recent_fills: {len(trades)}")
+    for trade in trades:
+        print(json.dumps(trade, default=str, ensure_ascii=False))
+
+
 def prepare_state(config: LiveConfig, exchange) -> EngineState:
     """Load state and reconcile the first live balances."""
     fresh = not Path(config.state_path).exists()
@@ -116,6 +138,11 @@ def parse_arguments(argv=None):
         help="Read-only connectivity check: balances, instrument filters, latest candle",
     )
     parser.add_argument(
+        "--account",
+        action="store_true",
+        help="Read-only account view: balances, open orders, recent fills",
+    )
+    parser.add_argument(
         "--confirm-live",
         action="store_true",
         help="Required together with LIVE_TRADING_ENABLED=1 to place real orders",
@@ -132,7 +159,7 @@ def main(argv=None) -> None:
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
     config = load_config(args.config, exchange=args.exchange, mode=args.mode)
-    if config.mode == "live" and not args.check:
+    if config.mode == "live" and not (args.check or args.account):
         if not args.confirm_live or os.environ.get("LIVE_TRADING_ENABLED") != "1":
             raise SystemExit(
                 "Live trading is gated. Set LIVE_TRADING_ENABLED=1 and pass --confirm-live."
@@ -143,6 +170,9 @@ def main(argv=None) -> None:
     exchange = build_exchange(config)
     if args.check:
         run_check(config, exchange)
+        return
+    if args.account:
+        run_account(config, exchange)
         return
     state = prepare_state(config, exchange)
     engine = LiveMomentumEngine(config, exchange, state)

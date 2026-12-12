@@ -223,6 +223,22 @@ class OKXClient(ExchangeClient):
             return OrderResult(order_id, request.client_order_id, "SUBMITTED", 0.0, 0.0, payload)
         return result
 
+    def get_open_orders(self, symbol: str) -> list:
+        """Return pending spot orders for an instrument."""
+        payload = self._request(
+            "GET", "/api/v5/trade/orders-pending", params={"instId": symbol.upper()}
+        )
+        return list(payload.get("data") or [])
+
+    def get_recent_trades(self, symbol: str, limit: int = 20) -> list:
+        """Return recent fills for an instrument."""
+        payload = self._request(
+            "GET",
+            "/api/v5/trade/fills",
+            params={"instId": symbol.upper(), "limit": max(1, min(limit, 100))},
+        )
+        return list(payload.get("data") or [])
+
     def get_order(self, symbol: str, client_order_id: str) -> Optional[OrderResult]:
         """Look up an order by client order ID."""
         payload = self._request(

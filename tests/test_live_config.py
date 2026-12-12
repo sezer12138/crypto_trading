@@ -89,3 +89,36 @@ def test_check_mode_is_read_only(tmp_path, monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "balances:" in output
     assert "last closed candle:" in output
+
+
+def test_account_mode_is_read_only(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    import live.cli as cli
+
+    path = _write_config(tmp_path)
+
+    class FakeExchange:
+        def get_balances(self):
+            return {
+                "USDT": SimpleNamespace(free=1000.0),
+                "BTC": SimpleNamespace(free=1.0),
+            }
+
+        def get_open_orders(self, symbol):
+            return [{"orderId": 7}]
+
+        def get_recent_trades(self, symbol, limit=20):
+            return [{"id": 8, "qty": "0.1"}]
+
+    monkeypatch.setattr(cli, "build_exchange", lambda config: FakeExchange())
+    monkeypatch.setattr(
+        cli,
+        "LiveMomentumEngine",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("no engine")),
+    )
+
+    cli.main(["--config", str(path), "--account"])
+
+    output = capsys.readouterr().out
+    assert "open_orders: 1" in output
+    assert "recent_fills: 1" in output

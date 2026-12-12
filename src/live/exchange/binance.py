@@ -199,6 +199,20 @@ class BinanceClient(ExchangeClient):
             raw=payload,
         )
 
+    def get_open_orders(self, symbol: str) -> list:
+        """Return open spot orders for a symbol."""
+        return list(self._signed_request("GET", "/api/v3/openOrders", {"symbol": symbol.upper()}))
+
+    def get_recent_trades(self, symbol: str, limit: int = 20) -> list:
+        """Return recent account trades for a symbol."""
+        return list(
+            self._signed_request(
+                "GET",
+                "/api/v3/myTrades",
+                {"symbol": symbol.upper(), "limit": max(1, min(limit, 1000))},
+            )
+        )
+
     def get_order(self, symbol: str, client_order_id: str) -> Optional[OrderResult]:
         """Look up an order by client order ID."""
         try:
