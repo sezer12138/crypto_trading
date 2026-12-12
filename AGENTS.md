@@ -4,98 +4,321 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-Crypto trading backtesting system with 13 built-in strategies, historical data fetching from Binance/OKX, and visualization. All documentation, comments, and log messages are in English only.
+Crypto trading research system: 13 long-only strategies, a causal next-open backtester with
+commission/slippage/risk controls, Binance/OKX historical data, chronological parameter
+optimization with holdout adoption guards, and PNG/HTML reporting. All documentation, comments,
+and log messages are in English only (README.md is the bilingual exception).
 
-**Primary reference**: `src/strategy_and_backtest_tutorial.md` is the canonical deep-dive for signal patterns, indicator math, and risk management. Read it before implementing or modifying a strategy.
+**Primary reference**: `src/strategy_and_backtest_tutorial.md` is the canonical deep-dive for
+signal patterns, indicator math, execution semantics, risk management, and the optimization
+protocol. Read it before implementing or modifying a strategy or the engine.
+
+**Current state** (at the time of writing; see `git log` for newer progress):
+
+- 13 built-in strategies; the engine is long/flat only — no shorting, leverage, or funding.
+- Account-level drawdown breaker and consecutive-loss cooldown are **disabled by default** in `run_backtest.py`; enable them with `--enable-drawdown-breaker` and `--enable-loss-cooldown`.
+- Validated parameter profiles exist only for **BTC/1h** (RSI and VWAP adopted; other strategies rejected).
+- Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
+- Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
+- A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
+- Full test suite: 278 tests passing (`pytest tests/ -q`).
 
 ## Commands
 
 ```bash
-# Install
+# Install (optuna>=4,<5 is required for the optimizers)
 pip install -r requirements.txt
 
-# Backtest (default: BTC, multi_factor strategy, 730 days, 1h interval)
+# Backtest (default: BTC, multi_factor, 730 days, 1h, $10,000)
 python run_backtest.py
 python run_backtest.py --coin eth --strategy ma_cross
-python run_backtest.py --coin all --compare              # Compare all strategies
 python run_backtest.py --interval 4h --days 365 --capital 50000
-python run_backtest.py --source okx --no-viz             # OKX data, no charts
+python run_backtest.py --source okx --no-viz                 # OKX data, no charts
+
+# Compare strategies for ONE coin (do not pass --coin all with --compare)
+python run_backtest.py --coin btc --compare
+python run_backtest.py --coin eth --compare --enable-drawdown-breaker --enable-loss-cooldown
+
+# Run the default strategy across all three coins
+python run_backtest.py --coin all
+
+# Opt-in validated profiles (identity must match coin/interval/capital/costs/risk flags)
+python run_backtest.py --coin btc --compare --interval 1h --days 730 \
+  --strategy-profiles results/strategy_optimization_btc_1h_*/validated_profiles.json
+
+# Optimize the 12 non-Momentum strategies (3 development folds + 20% holdout)
+python scripts/optimize_strategies.py \
+  --data data/historical/btc_1h_730d.csv --coin btc --interval 1h --trials 40
+
+# Momentum grid search (chronological train/validation stability slices)
+python scripts/grid_search_momentum.py \
+  --data data/historical/btc_1h_730d.csv \
+  --roc-periods 4,8,16,32 --momentum-periods 4,8,16 --thresholds 0.025,0.035,0.045
+
+# Momentum Bayesian optimization (resumable Optuna TPE; default data is btc_5m_1800d)
+python scripts/bayesian_search_momentum.py \
+  --data data/historical/btc_1h_730d.csv --trials 300 --workers 4 \
+  --output-prefix results/momentum_bayesian_btc_1h
+
+# Rolling walk-forward: train on 180d, test the next 90d, step 90d
+python scripts/walk_forward_momentum.py --coin btc --interval 1h \
+  --train-days 180 --test-days 90 --step-days 90
+
+# Restrict selection to overlays with fixed base parameters
+python scripts/walk_forward_momentum.py --coin btc --interval 1h \
+  --roc-periods 16 --thresholds 0.055
+
+# Plain Momentum without the default trend/volatility overlays
+python run_backtest.py --coin btc --strategy momentum --plain-momentum
+
+# Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
+python run_backtest.py --coin btc --strategy momentum --no-benchmarks
 
 # Real-time data
-python src/main.py                    # REST polling
-python src/main.py --websocket        # WebSocket streaming
+python src/main.py                     # REST polling
+python src/main.py --websocket         # WebSocket streaming
 
 # Tests
-pytest tests/ -v
+pytest tests/ -q
 pytest tests/ --cov=src --cov-report=html
 pytest tests/ -v -m "not slow and not integration"
 pytest tests/test_risk_management.py::TestStopLoss -v   # Single test class
 
 # Format
-black src/ tests/ --line-length 100
+black src/ tests/ scripts/ run_backtest.py --line-length 100
 ```
+
+Optimization inputs are cached OHLCV CSVs at `data/historical/<coin>_<interval>_<days>d.csv`.
+`data/historical/*.csv`, `logs/`, and `results/` are gitignored; do not commit generated evidence.
 
 ## Architecture
 
-Four-layer pipeline: **Data → Strategy → Backtest → Visualization**
+Five-layer pipeline: **Data → Strategy → Backtest → Optimization → Visualization**.
+Real-time fetching is a separate side branch used only by `src/main.py`.
 
 ### Data Layer
-- `src/historical_data.py` — Fetches Binance/OKX K-line data (BTC/ETH/SOL, intervals 1m–1d). Outputs DataFrame with columns: timestamp, open, high, low, close, volume.
-- `src/data_fetcher.py` — REST API fetcher (CoinGecko/Binance) for real-time prices.
-- `src/websocket_client.py` — Binance WebSocket streaming.
+
+- `src/historical_data.py` — Historical K-lines from Binance (`api.binance.com`, `api1.binance.com`
+  mirror) or OKX (`www.okx.com`). BTC/ETH/SOL, intervals 1m/5m/15m/1h/4h/1d. Handles pagination,
+  page-boundary retries, proxy detection/fallback, and emits a DataFrame with
+  timestamp, open, high, low, close, volume.
+- `src/data_fetcher.py` — REST price fetcher (CoinGecko/Binance) for real-time prices.
+- `src/websocket_client.py` — Binance WebSocket streaming with reconnect/aggregation.
 
 ### Strategy Layer (`src/strategies/`)
-- Base class `TradingStrategy` in `_base.py` — implement `generate_signals(df) → df` (adds `signal` column: 1=buy, -1=sell, 0=hold).
-- Factory `get_strategy(name, **kwargs)` in `__init__.py` registers all 13 strategies.
-- Strategies: ma_cross, rsi, bollinger, multi_factor, mean_reversion, macd, breakout, vwap, momentum, atr_stop, stochastic, grid, martingale.
-  - Notable: `VWAPStrategy` uses ATR-based dynamic deviation (`VWAP_DYNAMIC_MULTIPLIER=1.5`, `VWAP_MIN_DEVIATION=0.005`) instead of a fixed percentage — it automatically tightens/widens bands with volatility.
-  - Notable: `GridStrategy` is a range-trading strategy fed lower/upper bounds from the first 100 bars (plus 10% margin) by `run_backtest.py` — avoids look-ahead bias.
-- Strategy hyperparameters live in `constants.py` — no magic numbers in strategy modules. (Backtest-level params like `commission_rate`, `slippage`, `position_size` are hardcoded in `BacktestEngine.__init__()`; only risk-management knobs flow from `constants.py`.)
+
+- Base class `TradingStrategy` in `_base.py` — implement `generate_signals(df) → df` (adds `signal`:
+  1=buy, -1=sell, 0=hold; plus a derived `position` column).
+- Factory `get_strategy(name, **kwargs)` in `__init__.py` registers all 13 strategies:
+  ma_cross, rsi, bollinger, multi_factor, mean_reversion, macd, breakout, vwap, momentum,
+  atr_stop, stochastic, grid, martingale.
+- **Execution-aware strategies** may implement
+  `generate_order(bar, previous_bar, PortfolioState, bar_index) -> TradeOrder | None`. The engine
+  prefers `generate_order` over the `signal` column when present. `GridStrategy` uses it to size
+  each crossed level against actual filled inventory and to force an exit outside its range.
+- `PortfolioState` (cash, quantity, cost_basis, entry_count, last_entry_quantity) and `TradeOrder`
+  (signal, quantity, force) are defined in `_base.py`. Use them for any strategy whose sizing
+  depends on filled inventory.
+- Strategy hyperparameters live in `constants.py` — no magic numbers in strategy modules.
+- **Profiles**:
+  - `parameter_profiles.py` maps `(strategy, coin, interval)` to validated parameter dicts
+    (currently BTC/1h RSI and VWAP, sourced from `constants.py`). `run_backtest.create_strategy`
+    applies these automatically; direct `get_strategy()` calls keep generic defaults so the
+    optimizer can still evaluate an untuned baseline.
+  - `momentum_profiles.py` maps `(coin, interval)` to the six asymmetric Momentum parameters.
+    Momentum is tuned only here, not through `--strategy-profiles`.
+  - The same module defines `MOMENTUM_OVERLAY_PROFILES` and `build_momentum_strategy()`.
+    BTC/ETH/SOL 1h default to `TrendFilterOverlay(window=1500)` plus
+    `VolatilityTargetOverlay(target_vol=0.30, lookback=720)`; other coin/interval pairs stay
+    plain. `run_backtest.create_strategy` uses the builder, and `--plain-momentum` opts out.
+    The overlay defaults were selected on 5 years of 1h data with a 4-year chronological
+    train split plus a frozen final year; BTC/1h still has only ~21 round trips over 5 years.
+- `overlays.py` — composable wrappers for research variants:
+  - `TrendFilterOverlay` masks buy signals while price is below an SMA (1500–2000 hours
+    for Momentum); exits are never blocked.
+  - `VolatilityTargetOverlay` sizes entries at `min(max_weight, target_vol / realized_vol)`
+    and trims when actual weight exceeds the target by `rebalance_band`. It emits
+    `TradeOrder` quantities through `generate_order`.
+  - Both prefer precomputed `trend_<window>` / `vol_<lookback>` columns, which keeps
+    walk-forward slices free of indicator warmup loss.
 - Shared helpers in `_helpers.py`:
-  - `forward_fill_position(df)` — derive `position` column from `signal`.
+  - `forward_fill_position(df)` — derive `position` from `signal`.
   - `detect_crossover(df, fast_col, slow_col)` — golden/death cross signals.
   - `calculate_rsi(prices, period)` — RSI computation.
   - `convert_to_event_signals(df)` — collapse repeated state signals into single events.
-  - `add_trend_filter(df, trend_window, trend_tolerance)` — suppress mean-reversion signals in strong trends.
+  - `add_trend_filter(df, trend_window, trend_tolerance)` — suppress mean-reversion entries in
+    strong trends (entries only; exits are never suppressed).
 
-**Critical signal pattern**: emit **event-based** signals, not state-based. Setting `signal=1` on every bar where a condition is true causes massive over-trading (we saw -90% returns from this bug). Use `convert_to_event_signals()` to keep only the first bar of each state change. Mean-reversion strategies (RSI, Bollinger, VWAP, mean_reversion) should also use `add_trend_filter()` to skip signals in trending markets.
+**Critical signal pattern**: emit **event-based** signals, not state-based. Setting `signal=1` on
+every bar where a condition is true causes massive over-trading (we saw -90% returns from this bug).
+Use `convert_to_event_signals()` to keep only the first bar of each state change. Mean-reversion
+strategies (RSI, Bollinger, VWAP, mean_reversion, stochastic) should also use `add_trend_filter()`.
 
-**To add a strategy**: create `src/strategies/<name>.py`, subclass `TradingStrategy`, call `convert_to_event_signals()` at the end of `generate_signals()`, add defaults to `constants.py`, register in `get_strategy()` dict.
+**To add a strategy**:
+
+1. Create `src/strategies/<name>.py`, subclass `TradingStrategy`, call
+   `convert_to_event_signals()` at the end of `generate_signals()`.
+2. Add defaults to `constants.py`.
+3. Register it in the `get_strategy()` dict in `__init__.py` and export it.
+4. Add a search space in `optimization/strategy_search.py` (`STRATEGIES` tuple and the
+   `suggest_parameters()` branch) if it should be optimizable.
+5. Add tests (signal correctness, execution-aware sizing if applicable, optimizer coverage).
 
 ### Backtest Layer (`src/backtest.py`)
-`BacktestEngine` simulates trading and returns a `BacktestResult` dataclass (trades, equity_curve, daily_returns, metrics, decision_log).
 
-Risk management knobs and engine params:
-- `commission_rate=0.001` (hardcoded), `slippage=0.001` (hardcoded), `position_size=0.95` (hardcoded)
-- `min_holding_bars=5` (from `constants.py`) — block sells before N bars after entry.
-- `max_trades_per_day=6` (from `constants.py`) — daily trade cap, resets on new day.
-- `stop_loss_pct=0.05` (from `constants.py`) — auto-sell if drawdown from entry ≥ 5%.
-- `max_drawdown_pct=0.20` (from `constants.py`) — circuit breaker that halts trading once equity drawdown ≥ 20%.
-- `log_decisions=False` (hardcoded) — when `True`, appends a per-bar dict to `decision_log` (~N allocations; defaults to `False` for performance).
+`BacktestEngine` returns a `BacktestResult` dataclass (trades, equity_curve, daily_returns,
+cumulative_returns, metrics, decision_log, execution_mode).
 
-Signal values: `1` (buy), `-1` (sell), `0` (hold), `-2` (`FORCED_SELL_SIGNAL` — marks stop-loss / end-of-data forced liquidations in trade records).
+**Execution model** (`BACKTEST_MODEL_VERSION = "next_open_intrabar_v2"`):
 
-Metrics: `total_return_pct`, `annual_return_pct`, `sharpe_ratio`, `max_drawdown_pct`, `win_rate_pct`, `total_trades`, plus cost analysis (`total_cost`, `cost_drag`).
+- Signals are observed at bar close; orders fill at the **next bar's open**. `same_close` exists
+  only as an explicit compatibility mode for old experiments.
+- Opening gap protection runs before any pending order. Protective stops are active immediately
+  after entry and use only previously known ATR.
+- Intrabar stops trigger on the bar low but never assume a gap filled at the stop price; the fill
+  is `min(open, stop_price)`.
+- Partial exits and averaging-in are supported. Forced exits (stop, breaker, end-of-data) are
+  recorded with `strategy_signal = -2` (`FORCED_SELL_SIGNAL`).
+
+**Engine parameters** (defaults in the `__init__` signature; all are constructor arguments):
+
+- `commission_rate=0.001`, `slippage=0.001`, `position_size=0.95` — long-only, cash-budgeted,
+  no leverage; per-order quantity is capped by remaining exposure capacity.
+- `min_holding_bars=5` (from `constants.py`) — defer normal exits before N bars after entry.
+- `max_trades_per_day=6` (from `constants.py`) — resets on a new calendar day.
+- `stop_loss_pct=0.05` (from `constants.py`) — per-trade protective stop; `use_atr_stop_loss`
+  and `atr_stop_loss_multiplier` optionally replace it with an ATR distance.
+- `max_drawdown_pct=0.20` (from `constants.py`) — account circuit breaker. Disabled by default
+  in both the engine constructor and `run_backtest.py`; enable with `--enable-drawdown-breaker`.
+  `breaker_cooldown_bars=0` means the halt is permanent for the run.
+- `loss_cooldown_enabled` — after 3 consecutive losing round trips, block new entries for 24 bars
+  (`max_consecutive_losses`, `consecutive_loss_cooldown`). Disabled by default in both the engine
+  constructor and `run_backtest.py`; enable with `--enable-loss-cooldown`.
+- `log_decisions=False` — per-bar decision rows are skipped by default for performance.
+- `use_atr_trailing_stop=False`, `atr_trailing_multiplier=3.0` — opt-in trailing stop that
+  updates from the highest close since entry using prior-bar ATR only.
+- `max_holding_bars=0` — opt-in time stop; forces an exit at the next open after N bars.
+
+**Metrics**: `total_return_pct`, `annual_return_pct`, `volatility_pct`, `sharpe_ratio`,
+`max_drawdown_pct`, `win_rate_pct`, `total_trades`, `trades_per_month`, `total_round_trips`,
+`average_win_pct`, `average_loss_pct`, `profit_factor`, `median_holding_hours`, `total_cost`,
+`cost_drag_pct`, `market_exposure_pct`, `blocked_entry_orders`, `deferred_exit_bars`,
+`buy_hold_return_pct` (underlying close-to-close, not a simulated benchmark).
+
+### Optimization Layer (`src/optimization/`, `scripts/`)
+
+- `data.py` — OHLCV validation, candle-cadence inference, chronological
+  holdout/fold splitting, SHA-256 data fingerprint.
+- `momentum_objective.py` / `momentum_evaluator.py` — Momentum search bounds, composite loss,
+  fold/holdout backtests, process-worker state.
+- `optuna_study.py` — persistent SQLite studies, auditable metadata, stale-trial recovery,
+  sequential and process-parallel ask/tell runners (the parent process exclusively owns Optuna
+  and SQLite; workers only run backtests).
+- `momentum_report.py` — holdout comparison and five artifacts: `_trials.csv`, `_pareto.csv`,
+  `_importance.csv`, `_summary.json`, `_report.html`.
+- `strategy_search.py` — TPE spaces for the 12 non-Momentum strategies, causal construction of
+  Grid/Martingale sizing, fold objective, and adoption checks.
+- `strategy_profiles.py` / `strategy_report.py` — identity-checked profile validation and
+  JSON/HTML evidence export.
+- `walk_forward.py` — rolling window generation, train-subfold scoring, frozen-candidate
+  test evaluation, stitched OOS series, and `folds.csv` / `results.json` / `report.html`.
+
+Four entry points:
+
+1. `scripts/grid_search_momentum.py` — Momentum grid search with chronological stability slices.
+2. `scripts/bayesian_search_momentum.py` — resumable Optuna TPE for the six Momentum parameters
+   (default 300 trials, 30 startup, 4 folds, 20% holdout, seed 42).
+3. `scripts/optimize_strategies.py` — independent seeded TPE searches for the 12 non-Momentum
+   strategies, 3 chronological development folds + one frozen 20% holdout.
+4. `scripts/walk_forward_momentum.py` — rolling train/test evaluation of Momentum base
+   parameters crossed with the trend-filter, volatility-target, and trailing/time-stop
+   variants; also runs a fixed 16/12/5.5% baseline for comparison.
+
+**Non-negotiable optimization rules**:
+
+- Never rank, retune, or retry candidates on holdout data. Holdout is read once, after selection.
+- Keep fast/slow windows ordered and only sample controls that actually affect execution.
+- Keep Grid/Martingale calibration and coin sizing causal (use only data before the decision bar).
+- Adoption requires all guards: positive holdout return, beat the default on holdout, holdout
+  drawdown ≤ 30%, ≥ 2 holdout round trips, positive median development return, and ≥ 2 round
+  trips in every development fold. Rejected candidates stay in `results.json` but not in
+  `validated_profiles.json`.
+- Runtime profiles require an exact identity match: execution model, coin, interval, initial
+  capital, commission, slippage, position size, min holding, daily trade cap, stop loss, and the
+  drawdown-breaker / loss-cooldown flags. Changing any of these invalidates the profile.
+- The 20% holdout has already been analyzed; treat it as retrospective validation, not new
+  prospective evidence. Reusing it for repeated tuning invalidates the adoption claim.
+- Walk-forward selection must never inspect test-window metrics. Candidates with fewer than
+  `min_round_trips` per train sub-fold are invalid, not ranked as safe cash positions.
+- Do not auto-edit `src/strategies/momentum_profiles.py`; promotion is a manual decision.
 
 ### Visualization Layer (`src/visualization/`)
-- `Visualizer` class composed via mixins (`equity`, `price_signals`, `monthly`, `comparison`, `report`).
+
+- `src/benchmarks.py` — fetches SPY/QQQ/DIA daily closes from the Nasdaq public quote API,
+  caches them under `data/benchmarks/`, and computes buy-and-hold return, CAGR, and max
+  drawdown for the backtest window. DIA is the Dow Jones proxy. Failures omit the section.
+- `Visualizer` class composed via mixins (`equity`, `price_signals`, `monthly`, `comparison`,
+  `report`).
 - `VisualizerBase` in `_base.py` provides the `_save_figure()` helper.
-- `html_report.py` — standalone `HTMLReportGenerator` for single-strategy and comparison HTML reports (used by `run_backtest.py`).
+- `html_report.py` — standalone `HTMLReportGenerator` for single-strategy and comparison reports
+  (used by `run_backtest.py`). Both report types include an optional buy-and-hold benchmark
+  table for SPY/QQQ/DIA; pass `benchmarks=` explicitly or let `run_backtest.py` fetch them.
 - Constants in `_constants.py` (figure sizes, DPI, color thresholds).
 
 ## Test Organization
 
-- `tests/test_crypto_trading.py` — core data fetcher, strategy, backtest, and end-to-end pipeline tests.
-- `tests/test_extended.py` — extended strategy coverage (grid, martingale, ATR stop, MACD, breakout, VWAP dynamic deviation, momentum, stochastic) and HTML report rendering.
-- `tests/test_risk_management.py` — `BacktestEngine` risk features (min holding, daily trade cap, stop-loss, drawdown circuit breaker, cost analysis, reset behavior).
+- `tests/test_crypto_trading.py` — core data fetcher, strategy, backtest, end-to-end pipeline.
+- `tests/test_historical_data.py` — historical pagination and page-boundary regression tests.
+- `tests/test_execution_correctness.py` — causal next-open fills, gap-aware exits, actual-inventory
+  sizing, forced-exit accounting.
+- `tests/test_extended.py` — extended strategy coverage and HTML report rendering.
+- `tests/test_risk_management.py` — min holding, daily cap, stop-loss, drawdown breaker,
+  consecutive-loss cooldown, cost analysis, reset behavior.
+- `tests/test_run_backtest.py` — CLI configuration, strategy creation, profile propagation.
+- `tests/test_optimization_data.py` — OHLCV validation, cadence, chronological splits, fingerprints.
+- `tests/test_strategy_optimization.py` — 12-strategy search, adoption guards, profile identity.
+- `tests/test_momentum_objective.py` — search bounds, suggestions, composite loss, Pareto logic.
+- `tests/test_momentum_evaluator.py` — fold/holdout evaluation and worker behavior.
+- `tests/test_momentum_grid_search.py` — Momentum grid-search CLI and stability logic.
+- `tests/test_momentum_bayesian_cli.py` — Bayesian CLI orchestration and resume semantics.
+- `tests/test_momentum_report.py` — holdout comparison and report artifacts.
+- `tests/test_optuna_study.py` — study persistence, interruption, ownership, stale-trial recovery.
+- `tests/test_overlays.py` — trend-filter masking and volatility-target entry/trim sizing.
+- `tests/test_trailing_stop.py` — ATR trailing-stop ratcheting, opt-in defaults, time stops.
+- `tests/test_walk_forward.py` — window contiguity, train-only selection, stitched artifacts.
+- `tests/test_benchmarks.py` — benchmark parsing, returns/drawdown, failure omission, HTML card.
 
 ## Key Conventions
 
-- Black formatter (line-length=100), full type hints, Google-style docstrings. Config in `pyproject.toml`.
-- **All comments, docstrings, and log messages in English only — no Chinese.** (Note: `README.md` is the exception — it's a bilingual project introduction for a Chinese-speaking audience. Write new documentation in English.)
-- Strategy signals: 1 (buy), -1 (sell), 0 (hold). Use event-based signals, not state-based.
-- Backtest logs as JSON in `logs/`, charts and HTML reports in `results/`.
-- Config at `config/settings.yaml` for data sources, logging, storage paths.
+- Black formatter (line-length=100), full type hints, Google-style docstrings. Config in
+  `pyproject.toml`.
+- **All comments, docstrings, and log messages in English only — no Chinese.** (`README.md` is the
+  exception: it is a bilingual project introduction. Write new documentation in English.)
+- Strategy signals: 1 (buy), -1 (sell), 0 (hold); -2 marks forced exits. Use event-based signals.
+- Risk controls are part of the strategy identity. Do not change their settings to make a backtest
+  look better; re-validate instead.
+- `run_backtest.py` defaults to no account-level breaker or loss cooldown; the single-trade 5%
+  stop, minimum holding period, and daily trade cap remain active.
+- Backtest logs as JSON in `logs/`, charts and HTML reports in `results/`, both gitignored.
+- `config/settings.yaml` configures the real-time fetcher only; `run_backtest.py` does not read it.
+- `run_backtest.py --compare` compares strategies for one coin. `--coin all` runs the default
+  strategy on BTC/ETH/SOL and is not supported in comparison mode.
+
+## Known Limitations
+
+- Long/flat only: no short selling, leverage, funding, or margin/liquidation modeling.
+- Rolling walk-forward selection exists, but there is no purged cross-validation or
+  multiple-testing correction; the single fixed holdout is still retrospective evidence.
+- No portfolio layer (multi-strategy capital allocation, correlation, risk budgeting).
+- No live execution, order state machine, exchange reconciliation, or paper-trading harness.
+- Optimized base parameters exist only for BTC/1h; ETH/SOL 1h keep generic Momentum base params but use the validated trend/volatility overlay.
+- Grid and Martingale remain research-only, high-risk strategies.
+- The default Momentum trend/volatility overlay has low statistical power on BTC (about 21
+  round trips over 5 years), so its five-year improvement should be treated as provisional.
+- A 3–4x ATR trailing stop cut exposure to roughly 2.5–20% and underperformed the fixed stop;
+  it is available as an opt-in research feature, not a recommended default.
+- Benchmark references are price returns without dividends; DIA is an ETF proxy for the Dow,
+  not the index itself. Benchmark availability depends on the external Nasdaq quote API.
 
 ## Network Configuration (restricted regions)
 

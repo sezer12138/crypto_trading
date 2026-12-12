@@ -189,6 +189,7 @@ class TestConsecutiveLossCooldown:
             max_consecutive_losses=3,
             consecutive_loss_cooldown=24,
             drawdown_breaker_enabled=False,
+            loss_cooldown_enabled=True,
         )
 
         result = engine.run_backtest(self._losing_round_trips(), IdentityStrategy(), coin="TEST")
@@ -520,12 +521,17 @@ class TestDefaultParameters:
         engine = BacktestEngine()
         assert engine.max_drawdown_pct == 0.20
 
-    def test_drawdown_breaker_enabled_by_default(self):
+    def test_drawdown_breaker_disabled_by_default(self):
         engine = BacktestEngine()
-        assert engine.drawdown_breaker_enabled is True
+        assert engine.drawdown_breaker_enabled is False
 
-    def test_loss_cooldown_enabled_by_default(self) -> None:
+    def test_loss_cooldown_disabled_by_default(self) -> None:
         engine = BacktestEngine()
+        assert engine.loss_cooldown_enabled is False
+
+    def test_account_level_controls_can_be_enabled_explicitly(self):
+        engine = BacktestEngine(drawdown_breaker_enabled=True, loss_cooldown_enabled=True)
+        assert engine.drawdown_breaker_enabled is True
         assert engine.loss_cooldown_enabled is True
 
     def test_legacy_positional_breaker_cooldown_argument_is_preserved(self):
@@ -547,7 +553,8 @@ class TestDefaultParameters:
         )
 
         assert engine.breaker_cooldown_bars == 10
-        assert engine.drawdown_breaker_enabled is True
+        assert engine.drawdown_breaker_enabled is False
+        assert engine.loss_cooldown_enabled is False
 
 
 if __name__ == "__main__":

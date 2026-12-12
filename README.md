@@ -142,6 +142,8 @@ results = fetcher.get_all_coins_historical(
 - **卖出参数：** sell_roc_period=16, sell_momentum_period=12, sell_threshold=0.055
 - **区间配置：** 回测会按币种和K线区间查找配置；BTC/1h 显式使用以上通用默认值，BTC/5m 使用买入参数 `4032, 12, 0.055` 和卖出参数 `48, 864, 0.035`，其他组合回退到通用默认值
 - **参数搜索：** 省略参数范围时，小时级数据使用原始网格，分钟级数据会把小时长度转换成对应K线数量；候选参数还必须通过三个时间稳定性区间和最终验证集检查
+- **详细说明：** [MOMENTUM_STRATEGY.md](MOMENTUM_STRATEGY.md)
+- **默认风控 overlay：** BTC/ETH/SOL 1h 默认在信号外层叠加 1500 小时趋势过滤和 30% 年化波动目标，可用 `--plain-momentum` 关闭。5 年（2021-11 ~ 2026-11）对比原始信号：BTC +95.7%（回撤 -15.4%）vs +69.9%（-50.5%）；ETH +70.1%（-27.8%）vs -29.4%（-59.2%）；SOL +108.5%（-15.2%）vs -19.9%（-82.7%）。最后一年 holdout 三资产均为正；但 BTC 5 年仅约 21 个完整回合，统计功效有限
 - **注意：** 当前对称默认值来自旧版三参数训练集排名第一的结果（训练收益 121.50%、夏普比率 2.14、回撤 -16.98%），但时间顺序验证集收益为 -18.16%、夏普比率为 -2.02。BTC/5m 配置是 1800 天扩大搜索的训练稳定性第一名，训练收益 457.26%、稳定性复合收益 434.08%，但验证收益为 -19.01%，低于旧配置同期的 30.50%，且验证回撤 -36.43%。该配置是按用户选择启用的实验参数，并未通过自动采用门槛
 
 #### 2.10 ATR动态止损策略 (ATRStopLossStrategy)
@@ -230,12 +232,11 @@ result.save_logs('logs/backtest_decisions.json')
 ```
 
 ```bash
-python run_backtest.py --strategy momentum --disable-drawdown-breaker
-python run_backtest.py --interval 5m --days 720 \
-  --disable-drawdown-breaker --disable-loss-cooldown --compare
+python run_backtest.py --strategy momentum
+python run_backtest.py --interval 5m --days 720 --compare
 ```
 
-`--disable-loss-cooldown` 只关闭连续亏损计数、冷却 warning 和暂停开仓；单笔止损仍然有效。5分钟等小时以下周期的通用交易成本 warning 与该机制无关，因此仍会显示。
+账户级 20% 熔断和连续亏损冷却默认关闭；需要时分别加 `--enable-drawdown-breaker` 和 `--enable-loss-cooldown`。旧的 `--disable-*` 参数仍可传入但已无作用。单笔 5% 止损始终有效。5分钟等小时以下周期的通用交易成本 warning 与该机制无关，因此仍会显示。
 
 **决策日志结构：**
 ```json
@@ -265,6 +266,9 @@ python run_backtest.py --interval 5m --days 720 \
 | **策略对比-核心指标** | 2×3 布局展示6大核心指标 | `comparison_metrics_*.png` |
 | **策略排名** | 按夏普比率排序的水平条形图 | `comparison_ranking_*.png` |
 | **权益曲线对比** | Top 5 策略的权益曲线对比 | `comparison_equity_*.png` |
+| **基准对比表** | SPY / QQQ / 道指（DIA）同期买入持有收益、CAGR、最大回撤 | HTML 报表内嵌 |
+
+**基准参考：** HTML 报表默认附带 SPY、QQQ 和 DIA（道指 ETF 代理）的同期买入持有对比；数据来自 Nasdaq 公开行情接口，缓存在 `data/benchmarks/`，价格收益不含股息。网络不可用时自动省略，也可用 `--no-benchmarks` 跳过。
 
 **改进亮点（解决11策略拥挤问题）：**
 

@@ -67,3 +67,6 @@ temp/
 CLAUDE.md
 docs/
 optimization_tasks.json
+
+# Benchmark cache
+data/benchmarks/

@@ -31,6 +31,8 @@ def test_momentum_profile_normalizes_key_and_returns_independent_copy(monkeypatc
 
 
 def test_create_strategy_applies_matching_momentum_profile(monkeypatch):
+    import strategies.momentum_profiles as profiles
+
     parameters = {
         "buy_roc_period": 48,
         "buy_momentum_period": 72,
@@ -39,7 +41,7 @@ def test_create_strategy_applies_matching_momentum_profile(monkeypatch):
         "sell_momentum_period": 24,
         "sell_threshold": 0.045,
     }
-    monkeypatch.setattr(run_backtest, "get_momentum_profile", lambda coin, interval: parameters)
+    monkeypatch.setattr(profiles, "get_momentum_profile", lambda coin, interval: parameters)
 
     strategy = run_backtest.create_strategy(
         "momentum", "btc", "5m", pd.DataFrame({"low": [90.0], "high": [110.0]})
@@ -76,6 +78,10 @@ def test_create_strategy_uses_explicit_btc_1h_profile():
     strategy = run_backtest.create_strategy(
         "momentum", "BTC", "1H", pd.DataFrame({"low": [90.0], "high": [110.0]})
     )
+    assert "TrendFilter1500" in strategy.name
+    assert "VolTarget30%" in strategy.name
+    while hasattr(strategy, "strategy"):
+        strategy = strategy.strategy
 
     assert (
         strategy.buy_roc_period,
@@ -102,8 +108,7 @@ def test_create_strategy_keeps_general_defaults_for_unlisted_coin_interval():
     ) == (16, 12, 0.055, 16, 12, 0.055)
 
 
-def test_create_strategy_preserves_grid_range_construction(monkeypatch):
-    monkeypatch.setattr(run_backtest, "get_momentum_profile", lambda coin, interval: {})
+def test_create_strategy_preserves_grid_range_construction():
     data = pd.DataFrame({"low": [90.0, 95.0], "high": [100.0, 110.0]})
 
     strategy = run_backtest.create_strategy("grid", "btc", "5m", data)
@@ -112,10 +117,41 @@ def test_create_strategy_preserves_grid_range_construction(monkeypatch):
     assert strategy.upper_price == 112.0
 
 
-def test_drawdown_breaker_is_enabled_by_default(monkeypatch):
+def test_risk_controls_are_disabled_by_default(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["run_backtest.py"])
     args = run_backtest.parse_arguments()
-    assert args.disable_drawdown_breaker is False
+    assert args.enable_drawdown_breaker is False
+    assert args.enable_loss_cooldown is False
+
+
+def test_enable_drawdown_breaker_flag(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["run_backtest.py", "--enable-drawdown-breaker"])
+    args = run_backtest.parse_arguments()
+    assert args.enable_drawdown_breaker is True
+
+
+def test_enable_loss_cooldown_flag(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["run_backtest.py", "--enable-loss-cooldown"])
+    args = run_backtest.parse_arguments()
+    assert args.enable_loss_cooldown is True
+
+
+def test_main_propagates_enabled_breaker_to_comparison(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(sys, "argv", ["run_backtest.py", "--compare", "--enable-drawdown-breaker"])
+    monkeypatch.setattr(run_backtest, "compare_strategies", lambda *a, **k: captured.update(k))
+    run_backtest.main()
+    assert captured["drawdown_breaker_enabled"] is True
+
+
+def test_main_propagates_enabled_cooldown_to_single_run(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(sys, "argv", ["run_backtest.py", "--enable-loss-cooldown"])
+    monkeypatch.setattr(
+        run_backtest, "run_single_backtest", lambda *a, **k: captured.update(k) or (None, None)
+    )
+    run_backtest.main()
+    assert captured["loss_cooldown_enabled"] is True
 
 
 def test_disable_drawdown_breaker_flag(monkeypatch):
@@ -356,6 +392,8 @@ def test_create_strategy_accepts_validated_parameters_without_changing_momentum(
     momentum = run_backtest.create_strategy(
         "momentum", "btc", "1h", data, parameters={"buy_threshold": 0.9}
     )
+    while hasattr(momentum, "strategy"):
+        momentum = momentum.strategy
     assert momentum.buy_threshold == 0.055
 
 
@@ -402,3 +440,36 @@ def test_built_in_strategy_profiles_are_independent_copies():
     first["period"] = 999
     assert get_strategy_profile("rsi", "btc", "1h")["period"] == 12
     assert get_strategy_profile("macd", "btc", "1h") == {}
+
+
+def test_create_strategy_can_disable_momentum_overlays():
+    import strategies.momentum_profiles as profiles
+
+    strategy = run_backtest.create_strategy(
+        "momentum",
+        "btc",
+        "1h",
+        pd.DataFrame({"low": [90.0], "high": [110.0]}),
+        momentum_overlays=False,
+    )
+
+    assert isinstance(strategy, profiles.MomentumStrategy)
+    assert strategy.name == "Momentum_Strategy"
+
+
+def test_default_overlay_profiles_cover_one_hour_assets():
+    import strategies.momentum_profiles as profiles
+
+    for coin in ("btc", "eth", "sol"):
+        overlay = profiles.get_momentum_overlay_profile(coin, "1h")
+        assert overlay["trend_filter_window"] == 1500
+        assert overlay["target_vol"] == 0.30
+        assert overlay["vol_lookback"] == 720
+
+
+def test_plain_momentum_flag(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["run_backtest.py", "--plain-momentum"])
+
+    args = run_backtest.parse_arguments()
+
+    assert args.plain_momentum is True

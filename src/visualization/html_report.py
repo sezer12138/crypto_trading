@@ -5,6 +5,7 @@ Generates complete backtest HTML reports with strategy details, trade records, r
 """
 
 import base64
+import html as html_module
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Any
@@ -31,7 +32,11 @@ STRATEGY_DESCRIPTIONS = {
         "name_en": "RSI Overbought/Oversold",
         "type": "Mean Reversion",
         "description": "Uses the RSI indicator to identify overbought and oversold zones. Buys when RSI falls below the oversold threshold, sells when it rises above the overbought threshold.",
-        "params": ["period (RSI period)", "oversold (Oversold threshold)", "overbought (Overbought threshold)"],
+        "params": [
+            "period (RSI period)",
+            "oversold (Oversold threshold)",
+            "overbought (Overbought threshold)",
+        ],
         "suitable_market": "Range-bound markets",
         "risk_level": "Medium",
     },
@@ -67,7 +72,11 @@ STRATEGY_DESCRIPTIONS = {
         "name_en": "MACD Strategy",
         "type": "Trend Following",
         "description": "Generates buy/sell signals based on MACD line and signal line crossovers. Buys when MACD crosses above the signal line, sells when it crosses below.",
-        "params": ["fast_period (Fast line period)", "slow_period (Slow line period)", "signal_period (Signal line period)"],
+        "params": [
+            "fast_period (Fast line period)",
+            "slow_period (Slow line period)",
+            "signal_period (Signal line period)",
+        ],
         "suitable_market": "Trending markets",
         "risk_level": "Medium",
     },
@@ -94,7 +103,11 @@ STRATEGY_DESCRIPTIONS = {
         "name_en": "Momentum Strategy",
         "type": "Trend Following",
         "description": "Uses Rate of Change (ROC) and momentum indicators to assess trend strength and trade in the direction of the trend.",
-        "params": ["roc_period (ROC period)", "momentum_period (Momentum period)", "threshold (Threshold)"],
+        "params": [
+            "roc_period (ROC period)",
+            "momentum_period (Momentum period)",
+            "threshold (Threshold)",
+        ],
         "suitable_market": "Trending markets",
         "risk_level": "Medium",
     },
@@ -121,7 +134,12 @@ STRATEGY_DESCRIPTIONS = {
         "name_en": "Grid Trading Strategy",
         "type": "Range Arbitrage",
         "description": "Sets up multiple buy/sell grids within a predefined price range, buying low and selling high to capture spreads.",
-        "params": ["lower_price (Lower bound)", "upper_price (Upper bound)", "grid_num (Number of grids)", "amount_per_grid (Amount per grid)"],
+        "params": [
+            "lower_price (Lower bound)",
+            "upper_price (Upper bound)",
+            "grid_num (Number of grids)",
+            "amount_per_grid (Amount per grid)",
+        ],
         "suitable_market": "Range-bound markets",
         "risk_level": "Medium-High (high risk in trending markets)",
     },
@@ -130,7 +148,13 @@ STRATEGY_DESCRIPTIONS = {
         "name_en": "Martingale Strategy",
         "type": "High-Risk Gambling",
         "description": "Doubles the bet after each loss, returning to the initial bet after a win. ⚠️ High-risk strategy requiring sufficient capital.",
-        "params": ["base_amount (Base position)", "multiplier (Multiplier)", "max_steps (Maximum steps)", "target_profit (Target profit)", "stop_loss (Stop loss)"],
+        "params": [
+            "base_amount (Base position)",
+            "multiplier (Multiplier)",
+            "max_steps (Maximum steps)",
+            "target_profit (Target profit)",
+            "stop_loss (Stop loss)",
+        ],
         "suitable_market": "Testing only, not recommended for live trading",
         "risk_level": "Very High ⚠️",
     },
@@ -201,6 +225,7 @@ class HTMLReportGenerator:
         capital: float,
         output_path: str,
         chart_paths: Optional[Dict[str, str]] = None,
+        benchmarks: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         """
         Generate single-strategy backtest HTML report
@@ -215,6 +240,7 @@ class HTMLReportGenerator:
             capital: Initial capital
             output_path: Output path
             chart_paths: Chart path dictionary
+            benchmarks: Optional index/ETF buy-and-hold references
 
         Returns:
             Generated HTML file path
@@ -238,6 +264,7 @@ class HTMLReportGenerator:
             interval=interval,
             capital=capital,
             charts_base64=charts_base64,
+            benchmarks=benchmarks,
         )
 
         # Save HTML file
@@ -259,6 +286,7 @@ class HTMLReportGenerator:
         capital: float,
         output_path: str,
         chart_paths: Optional[Dict[str, str]] = None,
+        benchmarks: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         """
         Generate multi-strategy comparison HTML report
@@ -271,6 +299,7 @@ class HTMLReportGenerator:
             capital: Initial capital
             output_path: Output path
             chart_paths: Chart path dictionary
+            benchmarks: Optional index/ETF buy-and-hold references
 
         Returns:
             Generated HTML file path
@@ -289,6 +318,7 @@ class HTMLReportGenerator:
             interval=interval,
             capital=capital,
             charts_base64=charts_base64,
+            benchmarks=benchmarks,
         )
 
         # Save HTML file
@@ -317,6 +347,7 @@ class HTMLReportGenerator:
         interval: str,
         capital: float,
         charts_base64: Dict[str, str],
+        benchmarks: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         """Generate single-strategy report HTML content"""
         metrics = result.metrics
@@ -328,11 +359,19 @@ class HTMLReportGenerator:
         conclusion = self._generate_conclusion(metrics, strategy_name)
 
         metrics_html = self._build_metrics_card(metrics)
-        strategy_html = self._build_strategy_info_card(strategy_info, strategy_name, coin, days, interval, capital)
-        stats_html = f"<p>Execution: {getattr(result, 'execution_mode', 'unknown')} | Win rate and profit statistics use complete positions.</p>" + self._build_trade_stats_card(metrics, buy_trades, sell_trades, avg_holding_time, max_profit, max_loss, result)
+        strategy_html = self._build_strategy_info_card(
+            strategy_info, strategy_name, coin, days, interval, capital
+        )
+        stats_html = (
+            f"<p>Execution: {getattr(result, 'execution_mode', 'unknown')} | Win rate and profit statistics use complete positions.</p>"
+            + self._build_trade_stats_card(
+                metrics, buy_trades, sell_trades, avg_holding_time, max_profit, max_loss, result
+            )
+        )
         charts_html = self._generate_charts_html(charts_base64)
         trades_html = self._build_trades_card(trades)
         conclusion_html = self._build_conclusion_card(conclusion)
+        benchmarks_html = self._build_benchmark_card(benchmarks or [])
 
         html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -358,6 +397,7 @@ class HTMLReportGenerator:
             <div class="subtitle" style="margin-top: 10px; font-size: 0.9em;">Generated: {self.timestamp}</div>
         </div>
         {metrics_html}
+        {benchmarks_html}
         {strategy_html}
         {stats_html}
         {charts_html}
@@ -406,7 +446,15 @@ class HTMLReportGenerator:
             </div>
         </div>"""
 
-    def _build_strategy_info_card(self, strategy_info: Dict, strategy_name: str, coin: str, days: int, interval: str, capital: float) -> str:
+    def _build_strategy_info_card(
+        self,
+        strategy_info: Dict,
+        strategy_name: str,
+        coin: str,
+        days: int,
+        interval: str,
+        capital: float,
+    ) -> str:
         """Build strategy details card"""
         si = strategy_info
         return f"""
@@ -429,7 +477,16 @@ class HTMLReportGenerator:
             </div>
         </div>"""
 
-    def _build_trade_stats_card(self, metrics: Dict, buy_trades: List, sell_trades: List, avg_holding_time: str, max_profit: float, max_loss: float, result: Any) -> str:
+    def _build_trade_stats_card(
+        self,
+        metrics: Dict,
+        buy_trades: List,
+        sell_trades: List,
+        avg_holding_time: str,
+        max_profit: float,
+        max_loss: float,
+        result: Any,
+    ) -> str:
         """Build trade statistics card"""
         m = metrics
         return f"""
@@ -482,9 +539,12 @@ class HTMLReportGenerator:
         interval: str,
         capital: float,
         charts_base64: Dict[str, str],
+        benchmarks: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         """Generate multi-strategy comparison report HTML content"""
-        sorted_results = sorted(results.items(), key=lambda x: x[1].metrics.get("sharpe_ratio", 0), reverse=True)
+        sorted_results = sorted(
+            results.items(), key=lambda x: x[1].metrics.get("sharpe_ratio", 0), reverse=True
+        )
         best_strategy = sorted_results[0][0] if sorted_results else "N/A"
         best_metrics = sorted_results[0][1].metrics if sorted_results else {}
         comparison_table = self._generate_comparison_table(sorted_results)
@@ -496,6 +556,7 @@ class HTMLReportGenerator:
         charts_html = self._generate_comparison_charts_html(charts_base64)
         cards_html = self._build_top_cards(strategy_cards)
         conclusion_html = self._build_conclusion_card(conclusion)
+        benchmarks_html = self._build_benchmark_card(benchmarks or [])
 
         html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -547,6 +608,7 @@ class HTMLReportGenerator:
         </div>
         {best_html}
         {table_html}
+        {benchmarks_html}
         {charts_html}
         {cards_html}
         {conclusion_html}
@@ -571,6 +633,32 @@ class HTMLReportGenerator:
                 <div class="metric"><div class="value">{bm.get('sharpe_ratio', 0):.2f}</div><div class="label">Sharpe Ratio</div></div>
                 <div class="metric"><div class="value">{bm.get('win_rate_pct', 0):.2f}%</div><div class="label">Win Rate</div></div>
                 <div class="metric"><div class="value">{bm.get('max_drawdown_pct', 0):.2f}%</div><div class="label">Max Drawdown</div></div>
+            </div>
+        </div>"""
+
+    def _build_benchmark_card(self, benchmarks: List[Dict[str, Any]]) -> str:
+        """Build the optional buy-and-hold index benchmark table."""
+        if not benchmarks:
+            return ""
+        rows = "".join(f"""<tr>
+                <td>{html_module.escape(str(item.get('name', item.get('symbol', ''))))}</td>
+                <td class="{'positive' if item.get('total_return_pct', 0) >= 0 else 'negative'}">{item.get('total_return_pct', 0):.2f}%</td>
+                <td class="{'positive' if item.get('annual_return_pct', 0) >= 0 else 'negative'}">{item.get('annual_return_pct', 0):.2f}%</td>
+                <td class="negative">{item.get('max_drawdown_pct', 0):.2f}%</td>
+                <td>{item.get('start_date', '')} to {item.get('end_date', '')}</td>
+            </tr>""" for item in benchmarks)
+        return f"""
+        <div class="card">
+            <h2>Benchmark Reference (Buy &amp; Hold)</h2>
+            <p style="color: #888; line-height: 1.6; margin-bottom: 10px;">
+                Same calendar window as the backtest. Close-to-close price returns, excluding dividends.
+                DIA is the SPDR Dow Jones Industrial Average ETF, used as a Dow Jones proxy.
+            </p>
+            <div style="overflow-x: auto;">
+                <table>
+                    <thead><tr><th>Benchmark</th><th>Total Return</th><th>Annual Return</th><th>Max Drawdown</th><th>Window</th></tr></thead>
+                    <tbody>{rows}</tbody>
+                </table>
             </div>
         </div>"""
 
@@ -617,8 +705,8 @@ class HTMLReportGenerator:
                 </div>
             """)
 
-        html_parts.append('</div>')
-        return ''.join(html_parts)
+        html_parts.append("</div>")
+        return "".join(html_parts)
 
     def _generate_comparison_charts_html(self, charts_base64: Dict[str, str]) -> str:
         """Generate comparison charts HTML"""
@@ -643,8 +731,8 @@ class HTMLReportGenerator:
                 </div>
             """)
 
-        html_parts.append('</div>')
-        return ''.join(html_parts)
+        html_parts.append("</div>")
+        return "".join(html_parts)
 
     def _generate_trades_table(self, trades: List) -> str:
         """Generate trade records table HTML"""
@@ -662,7 +750,7 @@ class HTMLReportGenerator:
                     <td>${trade.value:,.2f}</td>
                 </tr>
             """)
-        return ''.join(rows)
+        return "".join(rows)
 
     def _generate_comparison_table(self, sorted_results: List) -> str:
         """Generate comparison table HTML"""
@@ -672,8 +760,12 @@ class HTMLReportGenerator:
             rank_class = f"rank-{rank}" if rank <= 3 else ""
             row_class = "best" if rank == 1 else ""
 
-            return_class = "positive" if m.get('total_return_pct', 0) >= 0 else "negative"
-            sharpe_class = "positive" if m.get('sharpe_ratio', 0) >= 1 else ("neutral" if m.get('sharpe_ratio', 0) >= 0 else "negative")
+            return_class = "positive" if m.get("total_return_pct", 0) >= 0 else "negative"
+            sharpe_class = (
+                "positive"
+                if m.get("sharpe_ratio", 0) >= 1
+                else ("neutral" if m.get("sharpe_ratio", 0) >= 0 else "negative")
+            )
 
             rows.append(f"""
                 <tr class="{row_class}">
@@ -691,7 +783,7 @@ class HTMLReportGenerator:
                     <td>{m.get('market_exposure_pct', 0):.2f}%</td>
                 </tr>
             """)
-        return ''.join(rows)
+        return "".join(rows)
 
     def _generate_strategy_cards(self, top_results: List) -> str:
         """Generate strategy cards HTML"""
@@ -701,7 +793,7 @@ class HTMLReportGenerator:
             info = STRATEGY_DESCRIPTIONS.get(name, {})
             top_class = f"top-{rank}" if rank <= 3 else ""
 
-            return_class = "positive" if m.get('total_return_pct', 0) >= 0 else "negative"
+            return_class = "positive" if m.get("total_return_pct", 0) >= 0 else "negative"
 
             cards.append(f"""
                 <div class="strategy-card {top_class}">
@@ -730,7 +822,7 @@ class HTMLReportGenerator:
                     </div>
                 </div>
             """)
-        return ''.join(cards)
+        return "".join(cards)
 
     def _calculate_avg_holding_time(self, trades: List) -> str:
         """Calculate holding time from complete positions, including scale-in/out fills."""
@@ -751,13 +843,13 @@ class HTMLReportGenerator:
 
     def _generate_conclusion(self, metrics: Dict, strategy_name: str) -> str:
         """Generate single-strategy conclusion"""
-        total_return = metrics.get('total_return_pct', 0)
-        sharpe = metrics.get('sharpe_ratio', 0)
-        max_dd = metrics.get('max_drawdown_pct', 0)
-        win_rate = metrics.get('win_rate_pct', 0)
+        total_return = metrics.get("total_return_pct", 0)
+        sharpe = metrics.get("sharpe_ratio", 0)
+        max_dd = metrics.get("max_drawdown_pct", 0)
+        win_rate = metrics.get("win_rate_pct", 0)
 
         strategy_info = STRATEGY_DESCRIPTIONS.get(strategy_name, {})
-        strategy_display_name = strategy_info.get('name', strategy_name)
+        strategy_display_name = strategy_info.get("name", strategy_name)
 
         # Rating levels
         if sharpe >= 2:
@@ -800,7 +892,7 @@ class HTMLReportGenerator:
         conclusion += "</p>"
 
         # Add applicability note
-        suitable_market = strategy_info.get('suitable_market', 'N/A')
+        suitable_market = strategy_info.get("suitable_market", "N/A")
         conclusion += f"""
         <p style="margin-top: 15px;"><strong>Applicable Scenarios:</strong>
         This strategy is suitable for {suitable_market}. Please note that historical backtest results do not guarantee future returns. Conduct thorough testing and implement proper risk management before live trading.
@@ -819,15 +911,17 @@ class HTMLReportGenerator:
         best_m = best_result.metrics
 
         # Count profitable strategies
-        profitable = sum(1 for _, r in sorted_results if r.metrics.get('total_return_pct', 0) > 0)
+        profitable = sum(1 for _, r in sorted_results if r.metrics.get("total_return_pct", 0) > 0)
 
         # Find strategy with highest Sharpe ratio
         best_sharpe_name = best_name
-        best_sharpe = best_m.get('sharpe_ratio', 0)
+        best_sharpe = best_m.get("sharpe_ratio", 0)
 
         # Find strategy with smallest drawdown (max_drawdown_pct is negative, closest to 0 is best)
-        min_dd_name, min_dd_result = max(sorted_results, key=lambda x: x[1].metrics.get('max_drawdown_pct', 0))
-        min_dd = min_dd_result.metrics.get('max_drawdown_pct', 0)
+        min_dd_name, min_dd_result = max(
+            sorted_results, key=lambda x: x[1].metrics.get("max_drawdown_pct", 0)
+        )
+        min_dd = min_dd_result.metrics.get("max_drawdown_pct", 0)
 
         conclusion = f"""
         <p><strong>Overall Performance:</strong>
@@ -855,8 +949,14 @@ class HTMLReportGenerator:
         trend_strategies = ["ma_cross", "macd", "breakout", "momentum", "atr_stop"]
         mean_reversion_strategies = ["rsi", "bollinger", "mean_reversion", "vwap", "stochastic"]
 
-        trend_avg = sum(r.metrics.get('sharpe_ratio', 0) for n, r in sorted_results if n in trend_strategies) / max(len([n for n, _ in sorted_results if n in trend_strategies]), 1)
-        mr_avg = sum(r.metrics.get('sharpe_ratio', 0) for n, r in sorted_results if n in mean_reversion_strategies) / max(len([n for n, _ in sorted_results if n in mean_reversion_strategies]), 1)
+        trend_avg = sum(
+            r.metrics.get("sharpe_ratio", 0) for n, r in sorted_results if n in trend_strategies
+        ) / max(len([n for n, _ in sorted_results if n in trend_strategies]), 1)
+        mr_avg = sum(
+            r.metrics.get("sharpe_ratio", 0)
+            for n, r in sorted_results
+            if n in mean_reversion_strategies
+        ) / max(len([n for n, _ in sorted_results if n in mean_reversion_strategies]), 1)
 
         if trend_avg > mr_avg:
             conclusion += f"Trend-following strategies have a higher average Sharpe ratio ({trend_avg:.2f}) than mean-reversion strategies ({mr_avg:.2f}), suggesting the current market may be more suitable for trend strategies."

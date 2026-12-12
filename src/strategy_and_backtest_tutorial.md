@@ -332,10 +332,10 @@ BTC/1h explicitly records the previous general defaults: buy and sell ROC 16, mo
 threshold 0.055. Coins or intervals without a matching profile continue to use the general
 defaults.
 
-The drawdown circuit breaker remains enabled by default. Add `--disable-drawdown-breaker` only
-when intentionally comparing results without that portfolio-level risk control.
-The consecutive-loss cooldown is independent. Add `--disable-loss-cooldown` to stop counting
-consecutive losing exits, emitting its cooldown warning, and pausing new entries.
+The drawdown circuit breaker is disabled by default in `run_backtest.py`. Add
+`--enable-drawdown-breaker` only when intentionally testing that portfolio-level risk control.
+The consecutive-loss cooldown is independent and also disabled by default. Add
+`--enable-loss-cooldown` to count consecutive losing exits and pause new entries.
 
 For the expanded BTC 5-minute, 1,800-day experiment, pass raw candle counts explicitly and match
 the risk-control settings used by the comparison backtest:
@@ -884,8 +884,9 @@ python run_backtest.py --source okx --coin btc --strategy ma_cross --no-viz
 | `--capital` | `10000` | Initial capital in USD |
 | `--compare` | off | Compare all strategies |
 | `--no-viz` | off | Skip visualization charts |
-| `--disable-drawdown-breaker` | off | Disable maximum-drawdown forced liquidation and trading halt |
-| `--disable-loss-cooldown` | off | Disable entry pauses after consecutive losing trades |
+| `--enable-drawdown-breaker` | off | Enable maximum-drawdown forced liquidation and trading halt |
+| `--enable-loss-cooldown` | off | Enable entry pauses after consecutive losing trades |
+| `--no-benchmarks` | off | Skip QQQ/SPY/Dow Jones benchmarks in HTML reports |
 | `--source` | `binance` | Data source: binance or okx |
 
 ### Python API Usage
@@ -1034,12 +1035,14 @@ engine = BacktestEngine(
 )
 ```
 
+The CLI disables the breaker by default. Enable it explicitly when needed:
+
 ```bash
-python run_backtest.py --strategy momentum --disable-drawdown-breaker
-python run_backtest.py --compare --disable-drawdown-breaker
+python run_backtest.py --strategy momentum --enable-drawdown-breaker
+python run_backtest.py --compare --enable-drawdown-breaker
 ```
 
-Disabling this breaker does not disable stop-losses and does not remove the
+Disabling the breaker does not disable stop-losses and does not remove the
 `max_drawdown_pct` performance metric.
 
 Disable consecutive-loss cooldown independently when comparing unrestricted strategy behavior:
@@ -1052,8 +1055,7 @@ engine = BacktestEngine(
 ```
 
 ```bash
-python run_backtest.py --interval 5m --days 720 \
-  --disable-drawdown-breaker --disable-loss-cooldown --compare
+python run_backtest.py --interval 5m --days 720 --compare
 ```
 
 This keeps per-position stop-losses active. The general warning about sub-hourly intervals also
@@ -1138,12 +1140,11 @@ its separate profile.
 
 These parameters were validated with 10,000 initial capital, next-open execution, 0.1% commission
 and slippage, 95% position sizing, a five-bar minimum holding period, six daily trades, 5% stops,
-and disabled loss cooldown and drawdown breaker. Built-in defaults do not alter risk controls;
-changing these settings requires another performance evaluation.
+and disabled loss cooldown and drawdown breaker. `run_backtest.py` now matches that validation
+default; enabling either account-level control requires another performance evaluation.
 
 ```bash
-python run_backtest.py --coin btc --compare --interval 1h --days 730 \
-  --disable-loss-cooldown --disable-drawdown-breaker
+python run_backtest.py --coin btc --compare --interval 1h --days 730
 ```
 
 An optional `--strategy-profiles` JSON file overrides built-in parameter values. External

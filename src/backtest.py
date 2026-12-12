@@ -337,11 +337,15 @@ class BacktestEngine:
         max_trades_per_day: Maximum number of trades per day (default 6)
         stop_loss_pct: Per-trade stop-loss percentage (default 0.05 = 5%)
         max_drawdown_pct: Max drawdown circuit breaker percentage (default 0.20 = 20%)
-        drawdown_breaker_enabled: Whether to enable the drawdown circuit breaker (default True)
-        loss_cooldown_enabled: Whether to pause entries after consecutive losses (default True)
+        drawdown_breaker_enabled: Whether to enable the drawdown circuit breaker (default False)
+        loss_cooldown_enabled: Whether to pause entries after consecutive losses (default False)
         execution_mode: next_open (default) or explicit same_close compatibility timing.
         log_decisions: When True, append a per-bar decision row to ``BacktestResult.decision_log``
             (default False — skipped to avoid ~N dict allocations on long backtests).
+        use_atr_trailing_stop: Trail the protective stop from the highest close since entry
+            (default False).
+        atr_trailing_multiplier: ATR multiple used by the trailing stop (default 3.0).
+        max_holding_bars: Force an exit after N bars in a position (default 0, disabled).
 
     Attributes:
         initial_capital: Initial capital
@@ -383,12 +387,19 @@ class BacktestEngine:
         max_consecutive_losses: int = DEFAULT_MAX_CONSECUTIVE_LOSSES,
         consecutive_loss_cooldown: int = DEFAULT_CONSECUTIVE_LOSS_COOLDOWN,
         breaker_cooldown_bars: int = 0,
-        drawdown_breaker_enabled: bool = True,
-        loss_cooldown_enabled: bool = True,
+        drawdown_breaker_enabled: bool = False,
+        loss_cooldown_enabled: bool = False,
         execution_mode: str = "next_open",
+        use_atr_trailing_stop: bool = False,
+        atr_trailing_multiplier: float = 3.0,
+        max_holding_bars: int = 0,
     ):
         if execution_mode not in {"next_open", "same_close"}:
             raise ValueError("execution_mode must be next_open or same_close")
+        if atr_trailing_multiplier <= 0:
+            raise ValueError("atr_trailing_multiplier must be positive")
+        if max_holding_bars < 0:
+            raise ValueError("max_holding_bars cannot be negative")
         self.execution_mode = execution_mode
         self.initial_capital = initial_capital
         self.commission_rate = commission_rate
@@ -406,6 +417,9 @@ class BacktestEngine:
         self.breaker_cooldown_bars = breaker_cooldown_bars
         self.drawdown_breaker_enabled = drawdown_breaker_enabled
         self.loss_cooldown_enabled = loss_cooldown_enabled
+        self.use_atr_trailing_stop = use_atr_trailing_stop
+        self.atr_trailing_multiplier = atr_trailing_multiplier
+        self.max_holding_bars = max_holding_bars
 
         self.cash = initial_capital
         self.position = 0.0
@@ -423,6 +437,7 @@ class BacktestEngine:
         self._last_entry_quantity = 0.0
         self._episode_pnl = 0.0
         self._stop_price = 0.0
+        self._highest_close = 0.0
 
         logger.info("Backtest engine initialized")
         logger.info(f"   Initial capital: ${initial_capital:,.2f}")
@@ -441,6 +456,10 @@ class BacktestEngine:
             logger.info(f"   Max drawdown: {max_drawdown_pct * 100:.1f}%")
         if use_atr_stop_loss:
             logger.info(f"   ATR stop-loss multiplier: {atr_stop_loss_multiplier}")
+        if use_atr_trailing_stop:
+            logger.info(f"   ATR trailing stop multiplier: {atr_trailing_multiplier}")
+        if max_holding_bars > 0:
+            logger.info(f"   Max holding bars: {max_holding_bars}")
         if drawdown_breaker_enabled and breaker_cooldown_bars > 0:
             logger.info(f"   Breaker cooldown: {breaker_cooldown_bars} bars")
 
@@ -474,7 +493,11 @@ class BacktestEngine:
         ):
             raise ValueError("Execution prices must be finite and positive")
         signals = df["signal"].to_numpy(dtype=int)
-        use_atr = self.use_atr_stop_loss or getattr(strategy, "use_atr_stop_loss", False)
+        use_atr = (
+            self.use_atr_stop_loss
+            or self.use_atr_trailing_stop
+            or getattr(strategy, "use_atr_stop_loss", False)
+        )
         atr_multiplier = (
             getattr(strategy, "multiplier", self.atr_stop_loss_multiplier)
             if getattr(strategy, "use_atr_stop_loss", False)
@@ -534,6 +557,15 @@ class BacktestEngine:
             risk_exit = False
             held_at_open = self.position > 0
 
+            # Advance a trailing stop with prior-bar information only.
+            if self.use_atr_trailing_stop and self.position > 0 and i > self._entry_bar:
+                self._highest_close = max(self._highest_close, prices[i - 1])
+                if atr is not None and np.isfinite(atr[i]) and atr[i] > 0:
+                    self._stop_price = max(
+                        self._stop_price,
+                        self._highest_close - self.atr_trailing_multiplier * atr[i],
+                    )
+
             # Gap protection takes precedence over an outstanding entry or normal exit.
             opening_equity = self.cash + self.position * opening
             opening_drawdown = 1 - opening_equity / self._peak_equity
@@ -544,6 +576,16 @@ class BacktestEngine:
                 self._stopped = True
                 self._breaker_triggered_at = i
             elif self.position > 0 and opening <= self._stop_price:
+                self._sell(timestamp, opening, coin, result, TradeOrder(-1, force=True), i)
+                risk_exit = True
+
+            if (
+                not risk_exit
+                and not self._stopped
+                and self.position > 0
+                and self.max_holding_bars > 0
+                and i - self._entry_bar >= self.max_holding_bars
+            ):
                 self._sell(timestamp, opening, coin, result, TradeOrder(-1, force=True), i)
                 risk_exit = True
 
@@ -583,8 +625,15 @@ class BacktestEngine:
                                 self._entry_bar = i
                             self._trades_today += 1
                             average = self.position_value / self.position
+                            if before == 0:
+                                self._highest_close = average
+                            distance_multiplier = (
+                                self.atr_trailing_multiplier
+                                if self.use_atr_trailing_stop
+                                else atr_multiplier
+                            )
                             distance = (
-                                atr_multiplier * atr[i]
+                                distance_multiplier * atr[i]
                                 if atr is not None and np.isfinite(atr[i]) and atr[i] > 0
                                 else average * self.stop_loss_pct
                             )
@@ -750,6 +799,7 @@ class BacktestEngine:
             self._last_entry_quantity = 0.0
             self._entry_bar = -1
             self._stop_price = 0.0
+            self._highest_close = 0.0
         result.add_trade(
             Trade(
                 timestamp,
@@ -797,6 +847,7 @@ class BacktestEngine:
         self._last_entry_quantity = 0.0
         self._episode_pnl = 0.0
         self._stop_price = 0.0
+        self._highest_close = 0.0
         self._trades_today = 0
         self._current_day = None
         self._peak_equity = self.initial_capital

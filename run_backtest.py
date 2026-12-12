@@ -26,8 +26,14 @@ Options:
     --capital       Initial capital [default: 10000]
     --compare       Compare all strategies
     --no-viz        Skip visualization charts
-    --disable-loss-cooldown
-                    Disable pausing new entries after consecutive losing trades
+    --enable-drawdown-breaker
+                    Enable forced liquidation at the maximum drawdown threshold
+    --enable-loss-cooldown
+                    Enable pausing new entries after consecutive losing trades
+    --plain-momentum
+                    Disable the default Momentum trend-filter and volatility-target overlays
+    --no-benchmarks
+                    Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 """
 
 import argparse
@@ -43,9 +49,10 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from historical_data import HistoricalDataFetcher
 from strategies import TradingStrategy, get_strategy
-from strategies.momentum_profiles import get_momentum_profile
+from strategies.momentum_profiles import build_momentum_strategy
 from strategies.parameter_profiles import get_strategy_profile
 from backtest import BacktestEngine, BacktestResult
+from benchmarks import load_benchmark_references
 from visualization import Visualizer
 from visualization.html_report import HTMLReportGenerator
 
@@ -71,6 +78,7 @@ def create_strategy(
     df: pd.DataFrame,
     parameters: Optional[dict] = None,
     capital: float = 10000.0,
+    momentum_overlays: bool = True,
 ) -> TradingStrategy:
     """Create a strategy with runtime parameters derived from its backtest context."""
     resolved_parameters = {
@@ -97,7 +105,11 @@ def create_strategy(
     if strategy_name == "martingale":
         return get_strategy(strategy_name, base_amount=0.001, multiplier=2.0, max_steps=5)
     if strategy_name == "momentum":
-        return get_strategy(strategy_name, **get_momentum_profile(coin, interval))
+        return build_momentum_strategy(
+            coin,
+            interval,
+            use_overlays=momentum_overlays,
+        )
     return get_strategy(strategy_name)
 
 
@@ -189,16 +201,21 @@ Examples:
     )
 
     parser.add_argument(
-        "--disable-drawdown-breaker",
+        "--enable-drawdown-breaker",
         action="store_true",
-        help="Disable forced liquidation and trading halt at the maximum drawdown threshold",
+        help="Enable forced liquidation and trading halt at the maximum drawdown threshold "
+        "(disabled by default)",
     )
 
     parser.add_argument(
-        "--disable-loss-cooldown",
+        "--enable-loss-cooldown",
         action="store_true",
-        help="Disable pausing new entries after consecutive losing trades",
+        help="Enable pausing new entries after consecutive losing trades (disabled by default)",
     )
+
+    # Accepted for backward compatibility; risk controls are already disabled by default.
+    parser.add_argument("--disable-drawdown-breaker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--disable-loss-cooldown", action="store_true", help=argparse.SUPPRESS)
 
     parser.add_argument(
         "--source",
@@ -213,6 +230,18 @@ Examples:
         help="Opt-in validated strategy profiles JSON; requires matching coin, interval, capital and risk settings",
     )
 
+    parser.add_argument(
+        "--plain-momentum",
+        action="store_true",
+        help="Disable the default Momentum trend-filter and volatility-target overlays",
+    )
+
+    parser.add_argument(
+        "--no-benchmarks",
+        action="store_true",
+        help="Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports",
+    )
+
     return parser.parse_args()
 
 
@@ -224,9 +253,11 @@ def run_single_backtest(
     capital: float,
     fetcher: HistoricalDataFetcher,
     generate_html: bool = True,
-    drawdown_breaker_enabled: bool = True,
-    loss_cooldown_enabled: bool = True,
+    drawdown_breaker_enabled: bool = False,
+    loss_cooldown_enabled: bool = False,
     strategy_profiles: Optional[str] = None,
+    momentum_overlays: bool = True,
+    include_benchmarks: bool = True,
 ) -> Tuple[Optional[BacktestResult], Optional[pd.DataFrame]]:
     """
     Run a single backtest
@@ -308,7 +339,13 @@ def run_single_backtest(
             ),
         )
     strategy = create_strategy(
-        strategy_name, coin, interval, df, parameters=parameters, capital=capital
+        strategy_name,
+        coin,
+        interval,
+        df,
+        parameters=parameters,
+        capital=capital,
+        momentum_overlays=momentum_overlays,
     )
 
     # 3. Run backtest
@@ -339,6 +376,9 @@ def run_single_backtest(
         try:
             html_generator = HTMLReportGenerator()
             html_file = f"results/{strategy_name}_{coin}_{days}d_{interval}_{timestamp}.html"
+            benchmarks = (
+                load_benchmark_references(df.index[0], df.index[-1]) if include_benchmarks else []
+            )
             html_generator.generate_single_report(
                 result=result,
                 df=df,
@@ -348,6 +388,7 @@ def run_single_backtest(
                 interval=interval,
                 capital=capital,
                 output_path=html_file,
+                benchmarks=benchmarks,
             )
         except Exception as e:
             logger.warning(f"HTML report generation failed: {e}")
@@ -362,9 +403,11 @@ def compare_strategies(
     capital: float,
     save_report: bool = True,
     data_source: str = None,
-    drawdown_breaker_enabled: bool = True,
-    loss_cooldown_enabled: bool = True,
+    drawdown_breaker_enabled: bool = False,
+    loss_cooldown_enabled: bool = False,
     strategy_profiles: Optional[str] = None,
+    momentum_overlays: bool = True,
+    include_benchmarks: bool = True,
 ) -> Dict[str, BacktestResult]:
     """
     Compare performance of multiple strategies
@@ -430,6 +473,8 @@ def compare_strategies(
             drawdown_breaker_enabled=drawdown_breaker_enabled,
             loss_cooldown_enabled=loss_cooldown_enabled,
             strategy_profiles=strategy_profiles,
+            momentum_overlays=momentum_overlays,
+            include_benchmarks=include_benchmarks,
         )
 
         if result:
@@ -467,6 +512,10 @@ def compare_strategies(
                     elif "trade_details" in path:
                         charts_base64["trade_details"] = path
 
+            benchmarks = []
+            if include_benchmarks and data_frames:
+                first_df = next(iter(data_frames.values()))
+                benchmarks = load_benchmark_references(first_df.index[0], first_df.index[-1])
             html_generator.generate_comparison_report(
                 results=results,
                 coin=coin,
@@ -475,6 +524,7 @@ def compare_strategies(
                 capital=capital,
                 output_path=html_file,
                 chart_paths=charts_base64 if chart_paths else None,
+                benchmarks=benchmarks,
             )
         except Exception as e:
             logger.warning(f"HTML comparison report generation failed: {e}")
@@ -531,8 +581,10 @@ def print_comparison_table(results: Dict[str, BacktestResult]) -> None:
 def main() -> None:
     """Main entry point"""
     args = parse_arguments()
-    drawdown_breaker_enabled = not args.disable_drawdown_breaker
-    loss_cooldown_enabled = not args.disable_loss_cooldown
+    drawdown_breaker_enabled = args.enable_drawdown_breaker
+    loss_cooldown_enabled = args.enable_loss_cooldown
+    momentum_overlays = not args.plain_momentum
+    include_benchmarks = not args.no_benchmarks
 
     # Ensure directories exist
     Path("data/historical").mkdir(parents=True, exist_ok=True)
@@ -550,6 +602,8 @@ def main() -> None:
             drawdown_breaker_enabled=drawdown_breaker_enabled,
             loss_cooldown_enabled=loss_cooldown_enabled,
             strategy_profiles=args.strategy_profiles,
+            momentum_overlays=momentum_overlays,
+            include_benchmarks=include_benchmarks,
         )
 
     elif args.coin == "all":
@@ -568,6 +622,8 @@ def main() -> None:
                 drawdown_breaker_enabled=drawdown_breaker_enabled,
                 loss_cooldown_enabled=loss_cooldown_enabled,
                 strategy_profiles=args.strategy_profiles,
+                momentum_overlays=momentum_overlays,
+                include_benchmarks=include_benchmarks,
             )
 
             if result and not args.no_viz:
@@ -588,6 +644,8 @@ def main() -> None:
             drawdown_breaker_enabled=drawdown_breaker_enabled,
             loss_cooldown_enabled=loss_cooldown_enabled,
             strategy_profiles=args.strategy_profiles,
+            momentum_overlays=momentum_overlays,
+            include_benchmarks=include_benchmarks,
         )
 
         if result and not args.no_viz:
