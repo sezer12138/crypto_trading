@@ -13,7 +13,8 @@ COIN_CONFIG = {
 }
 SUPPORTED_MODES = {"paper", "testnet", "live"}
 SUPPORTED_EXCHANGES = {"binance", "okx"}
-SUPPORTED_INTERVALS = {"1h"}
+SUPPORTED_INTERVALS = {"1m", "5m", "15m", "1h"}
+INTERVAL_MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ class LiveConfig:
     state_path: str = "data/live/state.json"
     journal_path: str = "logs/live_momentum.jsonl"
     plain_momentum: bool = False
+    fast_test: bool = False
     risk: RiskConfig = field(default_factory=RiskConfig)
     paper: PaperConfig = field(default_factory=PaperConfig)
 
@@ -93,6 +95,11 @@ class LiveConfig:
         return COIN_CONFIG[self.coin]["quote"]
 
     @property
+    def interval_minutes(self) -> int:
+        """Candle duration in minutes."""
+        return INTERVAL_MINUTES[self.interval]
+
+    @property
     def symbol(self) -> str:
         """Venue-native symbol."""
         if self.exchange == "okx":
@@ -109,6 +116,10 @@ class LiveConfig:
             raise ValueError(f"coin must be one of {sorted(COIN_CONFIG)}")
         if self.interval not in SUPPORTED_INTERVALS:
             raise ValueError(f"interval must be one of {sorted(SUPPORTED_INTERVALS)}")
+        if self.interval != "1h" and not self.fast_test:
+            raise ValueError("Sub-hourly intervals are plumbing tests only; set fast_test: true")
+        if self.fast_test and self.mode == "live":
+            raise ValueError("fast_test is not allowed in live mode")
         if self.initial_capital <= 0:
             raise ValueError("initial_capital must be positive")
         if self.candle_buffer < 2_000:
@@ -134,6 +145,7 @@ def load_config(
     path: Path = Path("config/live.yaml"),
     exchange: Optional[str] = None,
     mode: Optional[str] = None,
+    fast_test: bool = False,
 ) -> LiveConfig:
     """Load YAML configuration with optional CLI overrides."""
     payload = _load_yaml(Path(path))
@@ -150,6 +162,7 @@ def load_config(
         state_path=payload.get("state_path", "data/live/state.json"),
         journal_path=payload.get("journal_path", "logs/live_momentum.jsonl"),
         plain_momentum=bool(payload.get("plain_momentum", False)),
+        fast_test=bool(fast_test or payload.get("fast_test", False)),
         risk=RiskConfig(**risk_payload),
         paper=PaperConfig(**paper_payload),
     )

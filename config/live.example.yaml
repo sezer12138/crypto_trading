@@ -3,6 +3,8 @@ exchange: binance          # binance | okx
 mode: paper                # paper | testnet | live
 coin: btc
 interval: 1h
+# fast_test: true + interval: 1m is for paper/testnet plumbing tests only.
+fast_test: false
 initial_capital: 10000
 candle_buffer: 2500
 poll_seconds: 30

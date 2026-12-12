@@ -14,7 +14,7 @@ import requests
 from live.exchange.base import ExchangeClient
 from live.models import Balance, Instrument, OrderRequest, OrderResult
 
-INTERVAL_MINUTES = {"1h": 60}
+INTERVAL_MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
 PUBLIC_BASE = os.environ.get("BINANCE_PUBLIC_BASE", "https://data-api.binance.vision")
 PRIVATE_BASE = os.environ.get("BINANCE_API_BASE", "https://api.binance.com")
 TESTNET_BASE = "https://testnet.binance.vision"

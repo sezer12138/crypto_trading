@@ -183,6 +183,11 @@ def parse_arguments(argv=None):
         action="store_true",
         help="Required together with LIVE_TRADING_ENABLED=1 to place real orders",
     )
+    parser.add_argument(
+        "--fast-test",
+        action="store_true",
+        help="Plumbing test only: short lookbacks and relaxed thresholds; testnet/paper only",
+    )
     parser.add_argument("--verbose", action="store_true")
     return parser.parse_args(argv)
 
@@ -194,7 +199,12 @@ def main(argv=None) -> None:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
-    config = load_config(args.config, exchange=args.exchange, mode=args.mode)
+    try:
+        config = load_config(
+            args.config, exchange=args.exchange, mode=args.mode, fast_test=args.fast_test
+        )
+    except ValueError as exc:
+        raise SystemExit(f"Invalid configuration: {exc}")
     if config.mode == "live" and not (args.check or args.account):
         if not args.confirm_live or os.environ.get("LIVE_TRADING_ENABLED") != "1":
             raise SystemExit(

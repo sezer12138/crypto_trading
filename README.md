@@ -489,6 +489,28 @@ python scripts/run_live_momentum.py --config config/live.yaml --mode live --conf
 OKX 使用 `OKX_API_KEY` / `OKX_API_SECRET` / `OKX_API_PASSPHRASE`。API key 仅授予现货交易权限，
 禁止提现，并配置 IP 白名单。`config/live.yaml`、`data/live/` 和交易日志均被 gitignore。
 
+
+### 1m K 线联调（仅 paper / testnet）
+
+默认策略和参数是按 **1h** 校准的，直接用 1m 跑同样的 1500h 趋势过滤/720h 波动回看没有意义。
+如果只是想尽快验证下单、状态、止损、journal 这些链路，可以用 **fast_test**：
+
+```yaml
+mode: testnet
+interval: 1m
+fast_test: true
+```
+
+或命令行：
+
+```bash
+python scripts/run_live_momentum.py --config config/live.yaml --mode testnet --fast-test
+```
+
+fast_test 使用 120 根趋势过滤、120 根波动回看、0.3% ROC 阈值；**只用于联调，不是已验证策略**。
+它会显著增加交易频率和成本，且 **live 模式禁止 fast_test**。1m 测试建议把
+`risk.stop_loss_pct` 调小（例如 0.01），否则 5% 止损在 1m 上几乎不会触发。
+
 **已知边界：** 止损按轮询周期用最新收盘价检查，不是逐笔；市价单存在滑点；live 前应先跑
 paper 和 testnet，并从小额开始。
 

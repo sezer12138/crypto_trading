@@ -13,7 +13,9 @@ from live.models import OrderRequest
 from live.risk import RiskLimits, RiskManager, RiskViolation
 from live.state import EngineState, append_journal, save_state, utc_now
 from strategies._base import PortfolioState
+from strategies.momentum import MomentumStrategy
 from strategies.momentum_profiles import build_momentum_strategy
+from strategies.overlays import TrendFilterOverlay, VolatilityTargetOverlay
 
 LOGGER = logging.getLogger("live.engine")
 
@@ -41,12 +43,31 @@ class LiveMomentumEngine:
                 min_notional=config.risk.min_notional,
                 stale_data_multiplier=config.risk.stale_data_multiplier,
             ),
-            interval_minutes=60,
+            interval_minutes=config.interval_minutes,
         )
-        self.strategy = strategy or build_momentum_strategy(
-            config.coin, config.interval, use_overlays=not config.plain_momentum
-        )
+        if strategy is not None:
+            self.strategy = strategy
+        elif config.fast_test:
+            self.strategy = self._build_fast_test_strategy()
+        else:
+            self.strategy = build_momentum_strategy(
+                config.coin, config.interval, use_overlays=not config.plain_momentum
+            )
         self.instrument = exchange.get_instrument(config.symbol)
+
+    @staticmethod
+    def _build_fast_test_strategy():
+        """Build a deliberately short-horizon strategy for plumbing tests only."""
+        base = MomentumStrategy(
+            buy_roc_period=16,
+            buy_momentum_period=12,
+            buy_threshold=0.003,
+            sell_roc_period=16,
+            sell_momentum_period=12,
+            sell_threshold=0.003,
+        )
+        filtered = TrendFilterOverlay(base, window=120)
+        return VolatilityTargetOverlay(filtered, target_vol=0.30, lookback=120, max_weight=0.95)
 
     def _journal(self, event: str, **fields: Any) -> None:
         append_journal(

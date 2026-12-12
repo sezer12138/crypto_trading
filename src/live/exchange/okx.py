@@ -17,7 +17,7 @@ from live.exchange.base import ExchangeClient
 from live.models import Balance, Instrument, OrderRequest, OrderResult
 
 BASE_URL = os.environ.get("OKX_BASE_URL", "https://www.okx.com")
-BAR_MAP = {"1h": "1H"}
+BAR_MAP = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1H"}
 
 
 class OKXAPIError(Exception):

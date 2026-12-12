@@ -134,6 +134,10 @@ identical in paper and live modes.
    latest closed candle close. If `price <= entry * (1 - stop_loss_pct)`, force a full exit.
 6. Persist state and append a journal record after every action.
 
+For plumbing tests, `fast_test: true` with a 1m interval uses short lookbacks (120 bars) and a
+relaxed 0.3% ROC threshold. This is not the validated strategy; it exists to exercise orders,
+state, stops, and journals quickly. `fast_test` is rejected in live mode.
+
 The backtest fills at the **next bar open**. The live bot places a market order immediately after
 the bar closes, which is the closest practical approximation. Slippage and timing differences are
 tracked in the journal and should be reviewed during the paper/testnet phases.

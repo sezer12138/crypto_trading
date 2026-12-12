@@ -165,3 +165,26 @@ def test_flatten_is_rejected_outside_testnet(tmp_path, monkeypatch):
 
     with pytest.raises(SystemExit):
         cli.main(["--config", str(path), "--mode", "paper", "--flatten-testnet"])
+
+
+def test_subhourly_interval_requires_fast_test():
+    with pytest.raises(ValueError):
+        LiveConfig(interval="1m", mode="testnet").validate()
+
+    LiveConfig(interval="1m", fast_test=True, mode="testnet").validate()
+
+    with pytest.raises(ValueError):
+        LiveConfig(interval="1m", fast_test=True, mode="live").validate()
+
+
+def test_fast_test_builds_short_horizon_strategy():
+    from tests.test_live_engine import FakeExchange, _frame
+    from live.engine import LiveMomentumEngine
+    from live.state import EngineState, utc_day
+
+    config = LiveConfig(interval="1m", fast_test=True, mode="testnet", candle_buffer=2000)
+    state = EngineState(quote_free=10000, peak_equity=10000, day=utc_day(), day_start_equity=10000)
+    engine = LiveMomentumEngine(config, FakeExchange(_frame()), state)
+
+    assert "TrendFilter120" in engine.strategy.name
+    assert "VolTarget30%" in engine.strategy.name
