@@ -21,7 +21,8 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 279 tests passing (`pytest tests/ -q`).
+- Full test suite: 297 tests passing (`pytest tests/ -q`).
+- Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 
 ## Commands
 
@@ -73,6 +74,11 @@ python run_backtest.py --coin btc --strategy momentum --plain-momentum
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
+
+# Live integration: paper mode (no keys), testnet, or gated live
+cp config/live.example.yaml config/live.yaml
+python scripts/run_live_momentum.py --config config/live.yaml --once
+python scripts/run_live_momentum.py --config config/live.yaml --mode testnet
 
 # Real-time data
 python src/main.py                     # REST polling
@@ -252,6 +258,23 @@ Four entry points:
   `min_round_trips` per train sub-fold are invalid, not ranked as safe cash positions.
 - Do not auto-edit `src/strategies/momentum_profiles.py`; promotion is a manual decision.
 
+### Live Layer (`src/live/`)
+
+- `src/live/` is a separate spot-only execution layer; it does not modify the backtester.
+- `exchange/` contains `BinanceClient`, `OKXClient`, and `PaperExchange` behind the
+  `ExchangeClient` interface (closed candles, balances, instrument filters, market orders,
+  client-order lookup).
+- `engine.py` polls closed 1h candles, calls `build_momentum_strategy()` and the same
+  `generate_order()` overlays, then applies risk checks and place orders.
+- `risk.py` enforces position cap, 5% stop, daily loss, max drawdown, minimum notional,
+  stale data, and a kill-switch file.
+- `state.py` persists last processed bar, entry price, equity anchors, and halt flags; the
+  journal is JSONL.
+- `cli.py` / `scripts/run_live_momentum.py` support `paper` (default), `testnet`, and `live`.
+  Live requires `--confirm-live` plus `LIVE_TRADING_ENABLED=1`; keys come from environment
+  variables only.
+- Design and rollout plan: `LIVE_TRADING_DESIGN.md`.
+
 ### Visualization Layer (`src/visualization/`)
 
 - `src/benchmarks.py` — fetches SPY/QQQ/DIA daily closes from the Nasdaq public quote API,
@@ -287,6 +310,10 @@ Four entry points:
 - `tests/test_trailing_stop.py` — ATR trailing-stop ratcheting, opt-in defaults, time stops.
 - `tests/test_walk_forward.py` — window contiguity, train-only selection, stitched artifacts.
 - `tests/test_benchmarks.py` — benchmark parsing, returns/drawdown, failure omission, HTML card.
+- `tests/test_live_exchange.py` — Binance/OKX signatures, candle parsing, paper fills.
+- `tests/test_live_config.py` — config validation and the live-mode safety gate.
+- `tests/test_live_risk.py` — stop, notional, daily-loss, drawdown, stale-data checks.
+- `tests/test_live_engine.py` — scripted buy/sell/stop/daily-loss engine cycles.
 
 ## Key Conventions
 
@@ -319,6 +346,8 @@ Four entry points:
   it is available as an opt-in research feature, not a recommended default.
 - Benchmark references are price returns without dividends; DIA is an ETF proxy for the Dow,
   not the index itself. Benchmark availability depends on the external Nasdaq quote API.
+- The live layer is spot-only, one symbol per process, and checks stops at poll granularity.
+  It has no WebSocket execution, exchange-side bracket orders, or portfolio layer.
 
 ## Network Configuration (restricted regions)
 

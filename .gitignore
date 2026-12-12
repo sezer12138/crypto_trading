@@ -70,3 +70,7 @@ optimization_tasks.json
 
 # Benchmark cache
 data/benchmarks/
+
+# Live trading runtime
+config/live.yaml
+data/live/

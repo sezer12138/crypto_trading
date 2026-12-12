@@ -447,6 +447,46 @@ parser.add_argument(
 )
 ```
 
+
+## 🤖 实盘 / 模拟盘接入 (Live Trading)
+
+当前仓库包含一套面向 Momentum 的实盘接入层，默认 **paper 模式**，不会下真实订单。完整设计见
+[LIVE_TRADING_DESIGN.md](LIVE_TRADING_DESIGN.md)。
+
+**支持：**
+
+- Binance Spot / OKX Spot，单币种、1h、long/flat、市价单；
+- `paper`：真实公共行情 + 模拟成交，无需 API key；
+- `testnet`：Binance Testnet / OKX Demo；
+- `live`：需要 `--confirm-live` 且环境变量 `LIVE_TRADING_ENABLED=1`；
+- 风控：仓位上限、5% 止损、日亏损、最大回撤、stale data、kill switch；
+- 状态持久化、订单幂等、JSONL 交易日志、启动对账。
+
+**快速开始（paper）：**
+
+```bash
+cp config/live.example.yaml config/live.yaml
+python scripts/run_live_momentum.py --config config/live.yaml --once
+```
+
+**testnet / live：**
+
+```bash
+export BINANCE_API_KEY=...
+export BINANCE_API_SECRET=...
+python scripts/run_live_momentum.py --config config/live.yaml --mode testnet
+
+# 真实下单（确认后）
+export LIVE_TRADING_ENABLED=1
+python scripts/run_live_momentum.py --config config/live.yaml --mode live --confirm-live
+```
+
+OKX 使用 `OKX_API_KEY` / `OKX_API_SECRET` / `OKX_API_PASSPHRASE`。API key 仅授予现货交易权限，
+禁止提现，并配置 IP 白名单。`config/live.yaml`、`data/live/` 和交易日志均被 gitignore。
+
+**已知边界：** 止损按轮询周期用最新收盘价检查，不是逐笔；市价单存在滑点；live 前应先跑
+paper 和 testnet，并从小额开始。
+
 ## 📝 项目做了什么？
 
 1. **数据层：** 从 Binance 获取高质量的2年历史K线数据

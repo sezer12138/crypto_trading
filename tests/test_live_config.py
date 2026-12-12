@@ -1,0 +1,56 @@
+"""Configuration and CLI safety-gate tests."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from live.cli import main
+from live.config import LiveConfig, load_config
+
+
+def _write_config(tmp_path, **overrides):
+    payload = {
+        "exchange": "binance",
+        "mode": "paper",
+        "coin": "btc",
+        "interval": "1h",
+        "initial_capital": 10000,
+    }
+    payload.update(overrides)
+    path = tmp_path / "live.yaml"
+    lines = [f"{key}: {value}" for key, value in payload.items()]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_config_derives_venue_symbols():
+    assert LiveConfig(exchange="binance", coin="btc").symbol == "BTCUSDT"
+    assert LiveConfig(exchange="okx", coin="eth").symbol == "ETH-USDT"
+
+
+def test_load_config_from_yaml(tmp_path):
+    path = _write_config(tmp_path, exchange="okx", coin="sol")
+
+    config = load_config(path)
+
+    assert config.exchange == "okx"
+    assert config.coin == "sol"
+    assert config.symbol == "SOL-USDT"
+
+
+def test_invalid_mode_is_rejected(tmp_path):
+    path = _write_config(tmp_path, mode="production")
+
+    with pytest.raises(ValueError):
+        load_config(path)
+
+
+def test_live_mode_requires_explicit_gate(tmp_path, monkeypatch):
+    path = _write_config(tmp_path)
+    monkeypatch.delenv("LIVE_TRADING_ENABLED", raising=False)
+
+    with pytest.raises(SystemExit):
+        main(["--config", str(path), "--mode", "live"])
