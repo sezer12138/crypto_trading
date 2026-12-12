@@ -341,6 +341,7 @@ python run_backtest.py --coin all
 
 # 对比所有策略性能
 python run_backtest.py --coin btc --compare
+python run_backtest.py --coin all --compare   # BTC/ETH/SOL 各跑一遍对比
 
 # 使用1小时数据回测2年
 python run_backtest.py --interval 1h --days 730 --capital 50000

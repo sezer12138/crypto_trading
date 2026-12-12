@@ -473,3 +473,17 @@ def test_plain_momentum_flag(monkeypatch):
     args = run_backtest.parse_arguments()
 
     assert args.plain_momentum is True
+
+
+def test_compare_all_coins_runs_one_comparison_per_coin(monkeypatch):
+    calls = []
+    monkeypatch.setattr(sys, "argv", ["run_backtest.py", "--compare", "--coin", "all"])
+    monkeypatch.setattr(
+        run_backtest,
+        "compare_strategies",
+        lambda *args, **kwargs: calls.append(args[0]) or {},
+    )
+
+    run_backtest.main()
+
+    assert calls == ["btc", "eth", "sol"]

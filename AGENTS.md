@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 278 tests passing (`pytest tests/ -q`).
+- Full test suite: 279 tests passing (`pytest tests/ -q`).
 
 ## Commands
 
@@ -35,7 +35,7 @@ python run_backtest.py --coin eth --strategy ma_cross
 python run_backtest.py --interval 4h --days 365 --capital 50000
 python run_backtest.py --source okx --no-viz                 # OKX data, no charts
 
-# Compare strategies for ONE coin (do not pass --coin all with --compare)
+# Compare strategies for one coin, or all three with --coin all
 python run_backtest.py --coin btc --compare
 python run_backtest.py --coin eth --compare --enable-drawdown-breaker --enable-loss-cooldown
 
@@ -301,8 +301,8 @@ Four entry points:
   stop, minimum holding period, and daily trade cap remain active.
 - Backtest logs as JSON in `logs/`, charts and HTML reports in `results/`, both gitignored.
 - `config/settings.yaml` configures the real-time fetcher only; `run_backtest.py` does not read it.
-- `run_backtest.py --compare` compares strategies for one coin. `--coin all` runs the default
-  strategy on BTC/ETH/SOL and is not supported in comparison mode.
+- `run_backtest.py --compare` compares strategies for one coin; `--coin all --compare`
+  repeats the comparison for BTC/ETH/SOL.
 
 ## Known Limitations
 

@@ -12,8 +12,9 @@ Usage:
     # Backtest all coins
     python run_backtest.py --coin all
 
-    # Compare all strategy performance
+    # Compare all strategy performance for one coin or all coins
     python run_backtest.py --coin btc --compare
+    python run_backtest.py --coin all --compare
 
     # Backtest 2 years with 1h interval
     python run_backtest.py --interval 1h --days 730 --capital 50000
@@ -191,7 +192,7 @@ Examples:
     parser.add_argument(
         "--compare",
         action="store_true",
-        help="Compare all strategy performance",
+        help="Compare all strategies for one coin, or for BTC/ETH/SOL when --coin all",
     )
 
     parser.add_argument(
@@ -592,19 +593,22 @@ def main() -> None:
     Path("results").mkdir(parents=True, exist_ok=True)
 
     if args.compare:
-        # Strategy comparison mode
-        compare_strategies(
-            args.coin,
-            args.days,
-            args.interval,
-            args.capital,
-            data_source=args.source,
-            drawdown_breaker_enabled=drawdown_breaker_enabled,
-            loss_cooldown_enabled=loss_cooldown_enabled,
-            strategy_profiles=args.strategy_profiles,
-            momentum_overlays=momentum_overlays,
-            include_benchmarks=include_benchmarks,
-        )
+        # Strategy comparison mode: one coin by default, or all three with --coin all.
+        coins = ["btc", "eth", "sol"] if args.coin == "all" else [args.coin]
+        for coin in coins:
+            logger.info(f"Comparing strategies for {coin.upper()}")
+            compare_strategies(
+                coin,
+                args.days,
+                args.interval,
+                args.capital,
+                data_source=args.source,
+                drawdown_breaker_enabled=drawdown_breaker_enabled,
+                loss_cooldown_enabled=loss_cooldown_enabled,
+                strategy_profiles=args.strategy_profiles,
+                momentum_overlays=momentum_overlays,
+                include_benchmarks=include_benchmarks,
+            )
 
     elif args.coin == "all":
         # Backtest all coins
