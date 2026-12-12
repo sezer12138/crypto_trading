@@ -54,3 +54,38 @@ def test_live_mode_requires_explicit_gate(tmp_path, monkeypatch):
 
     with pytest.raises(SystemExit):
         main(["--config", str(path), "--mode", "live"])
+
+
+def test_check_mode_is_read_only(tmp_path, monkeypatch, capsys):
+    import pandas as pd
+    from types import SimpleNamespace
+    import live.cli as cli
+
+    path = _write_config(tmp_path)
+
+    class FakeExchange:
+        def get_balances(self):
+            return {
+                "USDT": SimpleNamespace(free=1000.0),
+                "BTC": SimpleNamespace(free=0.0),
+            }
+
+        def get_instrument(self, symbol):
+            return SimpleNamespace(step_size=0.001, min_qty=0.001, min_notional=5.0)
+
+        def fetch_closed_candles(self, symbol, interval, limit):
+            index = pd.date_range("2026-01-01", periods=2, freq="1h", tz="UTC")
+            return pd.DataFrame({"close": [100.0, 101.0]}, index=index)
+
+    monkeypatch.setattr(cli, "build_exchange", lambda config: FakeExchange())
+
+    def fail_engine(*args, **kwargs):
+        raise AssertionError("Engine must not be built in check mode")
+
+    monkeypatch.setattr(cli, "LiveMomentumEngine", fail_engine)
+
+    cli.main(["--config", str(path), "--check"])
+
+    output = capsys.readouterr().out
+    assert "balances:" in output
+    assert "last closed candle:" in output

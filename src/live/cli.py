@@ -55,6 +55,30 @@ def build_exchange(config: LiveConfig):
     raise SystemExit(f"Unsupported exchange: {config.exchange}")
 
 
+def run_check(config: LiveConfig, exchange) -> None:
+    """Print a read-only readiness report without touching state or orders."""
+    balances = exchange.get_balances()
+    instrument = exchange.get_instrument(config.symbol)
+    candles = exchange.fetch_closed_candles(config.symbol, config.interval, 5)
+    if candles.empty:
+        raise RuntimeError("No closed candles returned")
+    last = candles.index[-1]
+    close = float(candles["close"].iloc[-1])
+    quote = balances.get(config.quote_currency)
+    base = balances.get(config.base_currency)
+    print(f"exchange={config.exchange} mode={config.mode} symbol={config.symbol}")
+    print(
+        f"balances: {config.quote_currency}="
+        f"{quote.free if quote else 0.0:.8f} "
+        f"{config.base_currency}={base.free if base else 0.0:.8f}"
+    )
+    print(
+        f"filters: step={instrument.step_size} min_qty={instrument.min_qty} "
+        f"min_notional={instrument.min_notional}"
+    )
+    print(f"last closed candle: {last} close={close}")
+
+
 def prepare_state(config: LiveConfig, exchange) -> EngineState:
     """Load state and reconcile the first live balances."""
     fresh = not Path(config.state_path).exists()
@@ -87,6 +111,11 @@ def parse_arguments(argv=None):
     parser.add_argument("--mode", choices=["paper", "testnet", "live"])
     parser.add_argument("--once", action="store_true", help="Run one cycle and exit")
     parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Read-only connectivity check: balances, instrument filters, latest candle",
+    )
+    parser.add_argument(
         "--confirm-live",
         action="store_true",
         help="Required together with LIVE_TRADING_ENABLED=1 to place real orders",
@@ -103,7 +132,7 @@ def main(argv=None) -> None:
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
     config = load_config(args.config, exchange=args.exchange, mode=args.mode)
-    if config.mode == "live":
+    if config.mode == "live" and not args.check:
         if not args.confirm_live or os.environ.get("LIVE_TRADING_ENABLED") != "1":
             raise SystemExit(
                 "Live trading is gated. Set LIVE_TRADING_ENABLED=1 and pass --confirm-live."
@@ -112,6 +141,9 @@ def main(argv=None) -> None:
     Path("data/live").mkdir(parents=True, exist_ok=True)
 
     exchange = build_exchange(config)
+    if args.check:
+        run_check(config, exchange)
+        return
     state = prepare_state(config, exchange)
     engine = LiveMomentumEngine(config, exchange, state)
     LOGGER.info(

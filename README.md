@@ -466,6 +466,7 @@ parser.add_argument(
 
 ```bash
 cp config/live.example.yaml config/live.yaml
+python scripts/run_live_momentum.py --config config/live.yaml --check   # 只读检查，不下单
 python scripts/run_live_momentum.py --config config/live.yaml --once
 ```
 

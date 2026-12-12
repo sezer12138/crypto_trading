@@ -237,6 +237,8 @@ export LIVE_TRADING_ENABLED=1
 
 ## 8. Deployment and operations
 
+- Run `--check` first: it reads balances, instrument filters, and the latest closed candle and
+  never builds the engine or places an order.
 - Run as a long-lived process (systemd, Docker, or a supervised shell).
 - One process per symbol/strategy. Do not run two bots on the same account and symbol.
 - Keep the host clock synchronized (NTP); signed requests are timestamp-sensitive.
