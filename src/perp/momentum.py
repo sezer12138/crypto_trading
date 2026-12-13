@@ -57,6 +57,12 @@ class PerpBacktestResult:
     funding_cost: pd.Series
     turnover: pd.Series
     weights: pd.DataFrame
+    closes: pd.DataFrame
+    asset_returns: pd.DataFrame
+    funding_rates: pd.DataFrame
+    costs_by_asset: pd.DataFrame
+    funding_by_asset: pd.DataFrame
+    pnl_by_asset: pd.DataFrame
     metrics: Dict[str, float]
     per_year: pd.Series
     config: PerpBacktestConfig
@@ -275,10 +281,14 @@ def run_perp_momentum_backtest(
 
     weights_lag = weights.shift(1).fillna(0.0)
     gross_returns = (weights_lag * asset_returns).sum(axis=1)
-    turnover = weights.diff().abs().sum(axis=1).fillna(0.0)
+    turnover_by_asset = weights.diff().abs().fillna(0.0)
+    turnover = turnover_by_asset.sum(axis=1)
     cost_rate = config.fee_rate + config.slippage
-    costs = turnover.shift(1).fillna(0.0) * cost_rate
-    funding_cost = (weights_lag * funding_frame).sum(axis=1)
+    costs_by_asset = turnover_by_asset.shift(1).fillna(0.0) * cost_rate
+    costs = costs_by_asset.sum(axis=1)
+    funding_by_asset = weights_lag * funding_frame
+    funding_cost = funding_by_asset.sum(axis=1)
+    pnl_by_asset = weights_lag * asset_returns - costs_by_asset - funding_by_asset
     net_returns = gross_returns - costs - funding_cost
     equity = config.initial_capital * (1.0 + net_returns).cumprod()
 
@@ -336,6 +346,12 @@ def run_perp_momentum_backtest(
         funding_cost=funding_cost,
         turnover=turnover,
         weights=weights,
+        closes=closes,
+        asset_returns=asset_returns,
+        funding_rates=funding_frame,
+        costs_by_asset=costs_by_asset,
+        funding_by_asset=funding_by_asset,
+        pnl_by_asset=pnl_by_asset,
         metrics=metrics,
         per_year=per_year,
         config=config,

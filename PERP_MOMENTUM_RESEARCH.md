@@ -148,7 +148,75 @@ python scripts/walk_forward_perp_xs.py \
 
 Outputs: `results/walk_forward_perp_xs_grid.csv`, `results/walk_forward_perp_xs_summary.json`.
 
-## 5. Limitations
+## 6. Rolling 2y/6m/6m walk-forward and parameter ensemble
+
+The single 3/1/1 split selected a different parameter in each period. To test this more
+honestly, run a rolling 2-year train / 6-month validation / 6-month test, stepped every
+6 months. Five folds fit inside the 5-year data; the stitched out-of-sample period is
+2024-06-14 to 2026-12-13.
+
+Grid: thresholds 2.0% / 3.5% / 5.5% × N = 1 / 2 / 3 per side (9 configs). Selection per fold
+uses validation Sharpe; the **ensemble** is a fixed equal-weight average of all 9 configs and
+does not use validation selection at all.
+
+### Fold-selected OOS vs fixed ensemble
+
+| Approach | Total | CAGR | Vol | Sharpe | Max DD | Time invested | Fee drag | Funding |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Select best config per fold | +1.04% | 0.41% | 13.12% | 0.10 | -16.33% | 28.5% | 9.81% | 1.37% |
+| Equal-weight ensemble, 1x costs | **+39.72%** | **14.33%** | 11.61% | **1.21** | **-9.92%** | 38.9% | 7.92% | 1.33% |
+| Equal-weight ensemble, 2x costs | +27.39% | 10.18% | 11.60% | 0.89 | -10.44% | 38.9% | 15.84% | 2.65% |
+
+The selected-per-fold approach is essentially flat out of sample, while the fixed ensemble is
+positive in every year:
+
+| Year | Return | Sharpe | Max DD |
+|---|---:|---:|---:|
+| 2024 (Jun–Dec) | +11.03% | 1.35 | -9.23% |
+| 2025 | +6.10% | 0.63 | -9.92% |
+| 2026 | +18.60% | 1.72 | -6.88% |
+
+### Return concentration
+
+For the ensemble over the OOS period:
+
+| Statistic | Value |
+|---|---:|
+| Trades | 2,522 |
+| Total PnL | 3,881 USDT |
+| Top 5 trades | 454 USDT (11.7% of total) |
+| Top 10 trades | 781 USDT (20.1% of total) |
+| Top 5 share of positive PnL | 3.7% |
+| Win rate | 49.6% |
+
+This is not a "few lucky trades" result: the top 10 trades account for about one fifth of total
+PnL and the win rate is close to 50%. The equity curve is still stepwise, however: gains are
+concentrated in a few weeks/months, so time concentration remains a risk even when trade
+concentration is moderate.
+
+![XS ensemble stitched OOS](results/walk_forward_perp_xs_rolling_ensemble_oos.png)
+
+### Interpretation
+
+- **Single-parameter selection is not reliable.** The selected config changes across folds and
+  the stitched selection OOS is flat.
+- **The ensemble is the useful result.** Averaging thresholds and breadth removes the
+  selection decision and is positive in every OOS year, including at 2x costs.
+- **The ensemble still has caveats:** the thresholds were informed by earlier full-sample
+  research, the OOS period is only 2.5 years, and there is no maker/margin model. Treat it as a
+  research candidate, not a live strategy.
+
+Reproduce:
+
+```bash
+python scripts/walk_forward_perp_xs_rolling.py \
+  --train-years 2 --validation-months 6 --test-months 6 --step-months 6 \
+  --thresholds 0.02,0.035,0.055 --n-values 1,2,3
+```
+
+Outputs: `results/walk_forward_perp_xs_rolling_grid.csv`, `_folds.csv`, `_summary.json`.
+
+## 7. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
   assumes the position can always be held and rebalanced; it does not simulate maintenance
@@ -157,12 +225,12 @@ Outputs: `results/walk_forward_perp_xs_grid.csv`, `results/walk_forward_perp_xs_
 - Funding is applied at historical funding timestamps; no borrow, basis, or cross-margin effects.
 - Close-to-close returns, not order-book execution; no maker queue, partial fills, or slippage
   impact.
-- 10-symbol universe with 5 years of data; results are sample-specific and not walk-forward
-  validated.
+- 10-symbol universe with 5 years of data. The 3/1/1 split has only one test year; the rolling
+  ensemble has 2.5 years OOS across five folds, but it is still a short sample.
 - Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
 - No live perp execution layer yet; the current live code is spot long/flat.
 
-## 6. Reproduce
+## 8. Reproduce
 
 ```bash
 cd /Users/yangwenkai/code/crypto_trading-live
@@ -180,7 +248,7 @@ python scripts/backtest_perp_momentum.py \
 
 Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
 
-## 7. Next steps
+## 9. Next steps
 
 1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
 2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.

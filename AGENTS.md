@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 312 tests passing (`pytest tests/ -q`).
+- Full test suite: 315 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 
 ## Commands
@@ -83,6 +83,10 @@ python scripts/backtest_perp_momentum.py --interval 4h --days 1825 --mode both \
 # XS walk-forward: 3y train / 1y validation / 1y test
 python scripts/walk_forward_perp_xs.py \
   --thresholds 0.02,0.035,0.055 --n-values 1,2,3,4
+
+# Rolling 2y/6m/6m walk-forward + equal-weight parameter ensemble
+python scripts/walk_forward_perp_xs_rolling.py \
+  --train-years 2 --validation-months 6 --test-months 6 --step-months 6
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
@@ -322,7 +326,9 @@ Four entry points:
 - `tests/test_trailing_stop.py` — ATR trailing-stop ratcheting, opt-in defaults, time stops.
 - `tests/test_walk_forward.py` — window contiguity, train-only selection, stitched artifacts.
 - `tests/test_benchmarks.py` — benchmark parsing, returns/drawdown, failure omission, HTML card.
-- `tests/test_perp_momentum.py` — long/short perp signal direction, costs/funding, XS selection.
+- `tests/test_perp_momentum.py` — long/short perp signal direction, costs/funding, XS selection,
+  period metrics, and trade attribution.
+- `tests/test_perp_walk_forward.py` — rolling fold generation and summary math.
 - `tests/test_live_exchange.py` — Binance/OKX signatures, candle parsing, paper fills.
 - `tests/test_live_config.py` — config validation and the live-mode safety gate.
 - `tests/test_live_risk.py` — stop, notional, daily-loss, drawdown, stale-data checks.

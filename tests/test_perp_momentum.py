@@ -117,3 +117,17 @@ def test_metrics_for_period_matches_equity_slice():
     expected = (sliced.iloc[-1] / sliced.iloc[0] - 1.0) * 100.0
     assert metrics["total_return_pct"] == pytest.approx(expected)
     assert metrics["bars"] == len(sliced)
+
+
+def test_trade_attribution_sums_to_asset_pnl():
+    from perp.attribution import concentration_stats, extract_trades
+
+    result = run_perp_momentum_backtest(_prices(), {}, _config())
+    trades = extract_trades(result)
+
+    assert not trades.empty
+    expected = result.pnl_by_asset.sum().sum() * result.config.initial_capital
+    assert trades["pnl_usdt"].sum() == pytest.approx(expected)
+    stats = concentration_stats(trades)
+    assert stats["trades"] == len(trades)
+    assert np.isfinite(stats["top5_share_pct"])
