@@ -25,10 +25,11 @@ from backtest import BacktestEngine
 from perp.attribution import extract_trades
 from perp.data import fetch_universe
 from perp.momentum import PerpBacktestConfig, run_perp_momentum_backtest
+from perp.universe import build_dynamic_universe, expand_universe_mask
 from strategies.momentum_profiles import build_momentum_strategy
 
 LOGGER = logging.getLogger("portfolio.report")
-SYMBOLS = [
+CANDIDATES = [
     "BTCUSDT",
     "ETHUSDT",
     "SOLUSDT",
@@ -39,7 +40,18 @@ SYMBOLS = [
     "AVAXUSDT",
     "LINKUSDT",
     "DOTUSDT",
+    "LTCUSDT",
+    "TRXUSDT",
+    "BCHUSDT",
+    "ETCUSDT",
+    "XLMUSDT",
+    "ATOMUSDT",
+    "FILUSDT",
+    "NEARUSDT",
+    "UNIUSDT",
+    "AAVEUSDT",
 ]
+SYMBOLS = CANDIDATES
 THRESHOLDS = [0.02, 0.035, 0.055]
 N_VALUES = [1, 2, 3]
 CORE_WEIGHT = 0.40
@@ -51,7 +63,12 @@ def parse_args(argv=None):
     parser.add_argument("--core-data", default="data/historical/btc_1h_3650d.csv")
     parser.add_argument("--interval", default="4h")
     parser.add_argument("--days", type=int, default=3650)
-    parser.add_argument("--output-prefix", default="results/portfolio_10y")
+    parser.add_argument("--output-prefix", default="results/portfolio_dynamic")
+    parser.add_argument("--fixed-universe", action="store_true")
+    parser.add_argument("--top-n", type=int, default=10)
+    parser.add_argument("--entry-rank", type=int, default=8)
+    parser.add_argument("--exit-rank", type=int, default=12)
+    parser.add_argument("--min-hold-months", type=int, default=2)
     parser.add_argument("--verbose", action="store_true")
     return parser.parse_args(argv)
 
@@ -108,8 +125,7 @@ def ensemble(results):
     return returns, weights, pnl
 
 
-def run_satellite(interval: str, days: int):
-    prices, funding = fetch_universe(SYMBOLS, interval, days)
+def run_satellite(interval: str, prices, funding, universe_mask=None):
     if len(prices) < len(SYMBOLS):
         LOGGER.warning("Only %d/%d symbols loaded for %s", len(prices), len(SYMBOLS), interval)
     params = {
@@ -131,7 +147,9 @@ def run_satellite(interval: str, days: int):
                 rebalance_every=6,
                 **params,
             )
-            results.append(run_perp_momentum_backtest(prices, funding, config))
+            results.append(
+                run_perp_momentum_backtest(prices, funding, config, universe_mask=universe_mask)
+            )
     ens_returns, ens_weights, ens_pnl = ensemble(results)
     return ens_returns, ens_weights, ens_pnl, prices
 
@@ -170,18 +188,39 @@ def main(argv=None) -> None:
     prefix.parent.mkdir(parents=True, exist_ok=True)
 
     core_result, core_daily_equity, core_daily_returns = core_backtest(args.core_data)
+    symbols = CANDIDATES[:10] if args.fixed_universe else CANDIDATES
+    prices_4h, funding_4h = fetch_universe(symbols, "4h", args.days)
+    prices_1h, funding_1h = fetch_universe(symbols, "1h", args.days)
+    mask_4h = None
+    mask_1h = None
+    if not args.fixed_universe:
+        monthly_mask = build_dynamic_universe(
+            prices_4h,
+            top_n=args.top_n,
+            lookback_days=30,
+            min_history_days=30,
+            entry_rank=args.entry_rank,
+            exit_rank=args.exit_rank,
+            min_hold_months=args.min_hold_months,
+        )
+        mask_4h = expand_universe_mask(
+            monthly_mask, pd.concat([frame["close"] for frame in prices_4h.values()], axis=1).index
+        )
+        mask_1h = expand_universe_mask(
+            monthly_mask, pd.concat([frame["close"] for frame in prices_1h.values()], axis=1).index
+        )
     (
         sat_4h_returns,
         sat_4h_weights,
         sat_4h_pnl,
         sat_4h_prices,
-    ) = run_satellite("4h", args.days)
+    ) = run_satellite("4h", prices_4h, funding_4h, mask_4h)
     (
         sat_1h_returns,
         sat_1h_weights,
         sat_1h_pnl,
         sat_1h_prices,
-    ) = run_satellite("1h", args.days)
+    ) = run_satellite("1h", prices_1h, funding_1h, mask_1h)
 
     sat_returns = 0.5 * sat_4h_returns + 0.5 * sat_1h_returns
     sat_weights = 0.5 * sat_4h_weights.reindex(sat_returns.index).fillna(
@@ -318,7 +357,9 @@ def main(argv=None) -> None:
     fig.savefig(equity_png, dpi=150)
     plt.close(fig)
 
-    fig, axes = plt.subplots(5, 2, figsize=(18, 14), sharex=True)
+    ncols = 4
+    nrows = int(math.ceil(len(daily_close.columns) / ncols))
+    fig, axes = plt.subplots(nrows, ncols, figsize=(20, 3.2 * nrows), sharex=True)
     for ax, symbol in zip(axes.flatten(), daily_close.columns):
         close = daily_close[symbol].dropna()
         ax.plot(close.index, close.values, color="#333333", linewidth=0.9)
@@ -472,16 +513,18 @@ h1 {{ margin-bottom: 4px; }}
 .table th {{ background: #f5f5f5; }}
 img {{ max-width: 100%; }}
 </style></head><body>
-<h1>Core + Satellite Portfolio Report</h1>
+<h1>Core + Satellite Portfolio Report (Dynamic Universe)</h1>
 <p>1h BTC long-only core (40%) + 4h/1h XS perp ensemble satellite (60%).</p>
 <div class="note">
 <b>Data availability:</b> Binance BTC spot 1h starts 2017-08; BTC/ETH and most perps start
 2019–2020, SOL/AVAX start 2020-09. A true 10-year combined perp backtest is not possible with
 exchange data. The core is shown over its full available history; the combined portfolio starts
 at the common perp availability. This report is research-only and does not model live margin,
-liquidation, or maker fills. Core trades cover the full BTC spot history (2017-08 onward);
-satellite trades cover the all-10-perp period (2020-09 onward) and are aggregate portfolio
-position episodes across the 18 XS sleeves, not individual exchange orders.
+liquidation, or maker fills. The satellite universe is selected monthly from 20 liquid perps by
+trailing 30-day dollar volume, with an 8/12 entry/exit buffer and a 2-month minimum hold.
+Core trades cover the full BTC spot history (2017-08 onward); satellite trades cover the
+all-20-perp period (2020-09 onward) and are aggregate portfolio position episodes across the
+18 XS sleeves, not individual exchange orders.
 </div>
 <div class="cards">
 <div class="card">Combined CAGR<b>{metrics['combined']['annual_return_pct']:.2f}%</b></div>

@@ -41,10 +41,14 @@ def parse_arguments(argv=None):
     parser.add_argument("--step-months", type=int, default=6)
     parser.add_argument("--thresholds", default="0.02,0.035,0.055")
     parser.add_argument("--n-values", default="1,2,3")
-    parser.add_argument("--dynamic-universe", action="store_true")
+    parser.add_argument("--dynamic-universe", action="store_true", default=True)
+    parser.add_argument("--fixed-universe", action="store_true")
     parser.add_argument("--top-n", type=int, default=10)
     parser.add_argument("--lookback-days", type=int, default=30)
     parser.add_argument("--min-history-days", type=int, default=30)
+    parser.add_argument("--entry-rank", type=int, default=8)
+    parser.add_argument("--exit-rank", type=int, default=12)
+    parser.add_argument("--min-hold-months", type=int, default=2)
     parser.add_argument("--roc-period", type=int, default=0)
     parser.add_argument("--momentum-period", type=int, default=0)
     parser.add_argument("--trend-window", type=int, default=0)
@@ -179,12 +183,15 @@ def main(argv=None) -> None:
 
     full_index = pd.concat([frame["close"] for frame in prices.values()], axis=1).index
     universe_mask = None
-    if args.dynamic_universe:
+    if args.dynamic_universe and not args.fixed_universe:
         monthly_mask = build_dynamic_universe(
             prices,
             top_n=args.top_n,
             lookback_days=args.lookback_days,
             min_history_days=args.min_history_days,
+            entry_rank=args.entry_rank,
+            exit_rank=args.exit_rank,
+            min_hold_months=args.min_hold_months,
         )
         universe_mask = expand_universe_mask(monthly_mask, full_index)
         LOGGER.info(
@@ -430,6 +437,9 @@ def main(argv=None) -> None:
         summary["dynamic_universe"] = {
             "candidate_symbols": len(monthly_mask.columns),
             "top_n": args.top_n,
+            "entry_rank": args.entry_rank,
+            "exit_rank": args.exit_rank,
+            "min_hold_months": args.min_hold_months,
             "months": len(monthly_mask),
             "avg_holdings": float(monthly_mask.sum(axis=1).mean()),
             "avg_monthly_changes": float(changes.mean()) if len(changes) else 0.0,

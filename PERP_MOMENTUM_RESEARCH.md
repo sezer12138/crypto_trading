@@ -447,6 +447,50 @@ Universe behavior over 87 monthly selections:
 - The dynamic 4h+1h blend still has time concentration: top-3 months are 121.4% of total PnL
   (HHI 0.263, effective 3.8 months), worse than the fixed blend.
 
+### Stability-constrained universe
+
+To reduce turnover, the selector now supports:
+
+- enter only if ranked **top 8**;
+- keep while ranked **top 12**;
+- minimum hold: **2 months**;
+- monthly rebalance, 30-day volume lookback, 30-day minimum history.
+
+Over the 60 monthly selections in the 5-year dynamic walk-forward:
+
+| Statistic | Unconstrained dynamic | Stable dynamic |
+|---|---:|---:|
+| Average holdings | 9.5 | 9.8 |
+| Average monthly changes | 1.25 | **0.62** |
+| Median monthly changes | 1.0 | **0.0** |
+
+The buffer cuts turnover roughly in half, but it does not improve returns:
+
+| Variant | CAGR | Sharpe | Max DD | 2x-cost CAGR | 2x-cost Sharpe |
+|---|---:|---:|---:|---:|---:|
+| Stable dynamic 4h | 6.73% | 0.66 | -9.63% | 3.36% | 0.36 |
+| Stable dynamic 1h | 14.99% | 1.36 | -15.04% | 6.73% | 0.66 |
+| Stable dynamic 4h+1h | 10.90% | 1.10 | -9.82% | 5.14% | 0.56 |
+| Stable dynamic 40/60 | 12.24% | 1.13 | -6.87% | 8.71% | 0.83 |
+| Fixed top-10 4h+1h (upper bound) | 15.83% | 1.43 | -10.41% | 8.83% | 0.85 |
+
+Stability reduces turnover but also removes some of the return. The dynamic universe remains below
+the hindsight fixed top-10, which is expected: the fixed basket is the optimistic upper bound.
+
+### Dynamic HTML report
+
+The regenerated report uses the 20-candidate, monthly, stability-constrained universe:
+
+| Scope | Period | CAGR | Vol | Sharpe | Max DD |
+|---|---:|---:|---:|---:|---:|
+| Core 1h BTC, max history | 2017-08 → 2026-12 | 18.58% | 17.62% | 1.05 | -17.48% |
+| Core, combined period | 2020-10 → 2026-12 | 19.49% | 18.23% | 1.07 | -17.48% |
+| Dynamic satellite | 2020-10 → 2026-12 | 12.58% | 11.73% | 1.07 | -24.37% |
+| **40% core / 60% dynamic satellite** | 2020-10 → 2026-12 | **15.72%** | **11.88%** | **1.29** | **-16.75%** |
+
+Report: `results/portfolio_dynamic_report.html`  
+Trades: 2,064 (93 core round trips + 1,971 aggregate satellite trades).
+
 **Recommendation:** use the dynamic universe as the realistic research baseline. Do not treat
 the fixed top-10 result as a live expectation.
 
