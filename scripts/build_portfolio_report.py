@@ -17,6 +17,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
+import plotly.io as pio
+import plotly.offline as po
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
@@ -185,117 +188,116 @@ def core_round_trips(trades) -> pd.DataFrame:
 
 
 def build_price_charts(
-    prefix: Path,
     trades: pd.DataFrame,
-    daily_close: pd.DataFrame,
-    sat_weights: pd.DataFrame,
-    end: pd.Timestamp,
-    window_days: int = 90,
-) -> list[tuple[str, Path]]:
-    """Render one clear price chart per coin with position shading and recent arrows."""
-    paths = []
-    window_start = end - pd.Timedelta(days=window_days)
-    for symbol in daily_close.columns:
-        close = daily_close[symbol].dropna()
-        if close.empty:
+    daily_ohlc: dict[str, pd.DataFrame],
+) -> list[tuple[str, str]]:
+    """Render one interactive Plotly chart per coin with every trade markers."""
+    charts = []
+    for symbol, frame in daily_ohlc.items():
+        if frame.empty:
             continue
-        fig, ax = plt.subplots(figsize=(13, 4.6))
-        ax.plot(close.index, close.values, color="#222222", linewidth=0.9, label="Close")
-
-        position = sat_weights[symbol].reindex(close.index).ffill().fillna(0.0)
-        ymin, ymax = float(close.min()), float(close.max())
-        padding = (ymax - ymin) * 0.04 or ymax * 0.01
-        ax.fill_between(
-            close.index,
-            ymin - padding,
-            ymax + padding,
-            where=position > 0,
-            color="#2ca02c",
-            alpha=0.08,
-            label="Satellite long",
+        fig = go.Figure()
+        fig.add_trace(
+            go.Candlestick(
+                x=frame.index,
+                open=frame["open"],
+                high=frame["high"],
+                low=frame["low"],
+                close=frame["close"],
+                name="Price",
+                increasing_line_color="#2ca02c",
+                decreasing_line_color="#d62728",
+            )
         )
 
-        recent = trades[
-            (trades["symbol"] == symbol)
-            & (pd.to_datetime(trades["entry"], utc=True) >= window_start)
-        ]
-        for _, trade in recent.iterrows():
-            entry_ts = pd.Timestamp(trade["entry"])
-            exit_ts = pd.Timestamp(trade["exit"])
-            entry_price = trade["entry_price"]
-            exit_price = trade["exit_price"]
-            if pd.isna(entry_price) or pd.isna(exit_price):
-                continue
-            if trade["sleeve"] == "core":
-                entry_color, exit_color = "#08306b", "#ff7f0e"
-            else:
-                entry_color, exit_color = "#2ca02c", "#d62728"
-            # Entry arrow points up to the entry price; exit arrow points down.
-            ax.annotate(
-                "",
-                xy=(entry_ts, entry_price),
-                xytext=(entry_ts, entry_price - padding),
-                arrowprops=dict(arrowstyle="->", color=entry_color, lw=1.1, alpha=0.9),
+        symbol_trades = trades[trades["symbol"] == symbol].copy()
+        satellite = symbol_trades[symbol_trades["sleeve"] == "satellite"]
+        core = symbol_trades[symbol_trades["sleeve"] == "core"]
+
+        def marker_trace(subset, x_col, y_col, symbol_name, color, label, size):
+            if subset.empty:
+                return None
+            hover = (
+                "<b>%{customdata[0]} %{customdata[1]}</b><br>"
+                "Date: %{x|%Y-%m-%d}<br>"
+                "Price: %{y:,.4f}<br>"
+                "PnL: %{customdata[2]:,.2f} USDT<br>"
+                "Return: %{customdata[3]:.2f}%<br>"
+                "Sleeve: %{customdata[4]}"
+                "<extra></extra>"
             )
-            ax.annotate(
-                "",
-                xy=(exit_ts, exit_price),
-                xytext=(exit_ts, exit_price + padding),
-                arrowprops=dict(arrowstyle="->", color=exit_color, lw=1.1, alpha=0.9),
+            custom = subset.apply(
+                lambda r: [
+                    "Entry" if x_col == "entry" else "Exit",
+                    r["direction"],
+                    r["pnl_usdt"],
+                    r["return_pct"],
+                    r["sleeve"],
+                ],
+                axis=1,
+            ).tolist()
+            return go.Scatter(
+                x=subset[x_col],
+                y=subset[y_col],
+                mode="markers",
+                name=label,
+                marker=dict(
+                    symbol=symbol_name, size=size, color=color, line=dict(width=0.5, color="#222")
+                ),
+                customdata=custom,
+                hovertemplate=hover,
             )
 
-        from matplotlib.lines import Line2D
+        for trace in [
+            marker_trace(
+                satellite, "entry", "entry_price", "triangle-up", "#16803c", "Long entry", 8
+            ),
+            marker_trace(
+                satellite, "exit", "exit_price", "triangle-down", "#c62828", "Long exit", 8
+            ),
+            marker_trace(core, "entry", "entry_price", "diamond", "#08306b", "Core entry", 11),
+            marker_trace(core, "exit", "exit_price", "x", "#ff7f0e", "Core exit", 11),
+        ]:
+            if trace is not None:
+                fig.add_trace(trace)
 
-        legend = [
-            Line2D(
-                [0],
-                [0],
-                marker="^",
-                color="w",
-                markerfacecolor="#2ca02c",
-                markersize=7,
-                label="Long entry ↑",
+        fig.update_layout(
+            title=dict(
+                text=(
+                    f"{symbol} · {len(satellite)} satellite trades"
+                    + (f" · {len(core)} core trades" if len(core) else "")
+                    + " · scroll to zoom, drag to inspect"
+                ),
+                font=dict(size=13),
             ),
-            Line2D(
-                [0],
-                [0],
-                marker="v",
-                color="w",
-                markerfacecolor="#d62728",
-                markersize=7,
-                label="Long exit ↓",
+            height=430,
+            margin=dict(l=45, r=15, t=42, b=35),
+            hovermode="x unified",
+            xaxis=dict(
+                rangeslider=dict(visible=True, thickness=0.06),
+                rangeselector=dict(
+                    buttons=[
+                        dict(count=90, label="90D", step="day", stepmode="backward"),
+                        dict(count=1, label="1Y", step="year", stepmode="backward"),
+                        dict(step="all", label="ALL"),
+                    ],
+                    x=0.01,
+                    y=1.08,
+                ),
             ),
-            Line2D(
-                [0],
-                [0],
-                marker="D",
-                color="w",
-                markerfacecolor="#08306b",
-                markersize=6,
-                label="Core entry",
-            ),
-            Line2D(
-                [0],
-                [0],
-                marker="X",
-                color="w",
-                markerfacecolor="#ff7f0e",
-                markersize=7,
-                label="Core exit",
-            ),
-        ]
-        ax.legend(handles=legend, loc="upper left", fontsize=7, ncol=3, framealpha=0.85)
-        ax.set_title(
-            f"{symbol}: green background = satellite long; arrows = last {window_days} days"
+            yaxis=dict(title="Price", fixedrange=False),
+            legend=dict(orientation="h", y=1.12, x=0),
+            plot_bgcolor="#ffffff",
+            paper_bgcolor="#ffffff",
         )
-        ax.set_ylabel("Price")
-        ax.grid(alpha=0.15)
-        fig.tight_layout()
-        path = prefix.with_name(f"{prefix.name}_prices_{symbol}.png")
-        fig.savefig(path, dpi=150)
-        plt.close(fig)
-        paths.append((symbol, path))
-    return paths
+        html = pio.to_html(
+            fig,
+            include_plotlyjs=False,
+            full_html=False,
+            config={"responsive": True, "displaylogo": False, "scrollZoom": True},
+        )
+        charts.append((symbol, html))
+    return charts
 
 
 def activity_stats(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> dict:
@@ -507,6 +509,12 @@ def main(argv=None) -> None:
         {symbol: frame["close"].resample("1D").last() for symbol, frame in sat_1h_prices.items()},
         axis=1,
     ).sort_index()
+    daily_ohlc = {
+        symbol: frame.resample("1D")
+        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+        .dropna()
+        for symbol, frame in sat_1h_prices.items()
+    }
     daily_close = daily_close.reindex(index).ffill()
     if not sat_trades.empty:
         for i, row in sat_trades.iterrows():
@@ -567,7 +575,7 @@ def main(argv=None) -> None:
     fig.savefig(equity_png, dpi=150)
     plt.close(fig)
 
-    price_paths = build_price_charts(prefix, trades, daily_close, sat_weights, index.max())
+    price_charts = build_price_charts(trades, daily_ohlc)
 
     activity_monthly = activity["monthly"]
     if not activity_monthly.empty:
@@ -606,11 +614,11 @@ def main(argv=None) -> None:
     }
     metrics_path = prefix.with_name(prefix.name + "_metrics.json")
     metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    report = build_html(prefix, metrics, trades, monthly, activity, price_paths)
+    report = build_html(prefix, metrics, trades, monthly, activity, price_charts)
     print(json.dumps(metrics, indent=2))
     print(f"Report:  {report}")
     print(f"Trades:  {prefix.with_name(prefix.name + '_trades.csv')}")
-    print(f"Charts:  {prefix.name}_prices_<SYMBOL>.png")
+    print("Charts:  interactive Plotly charts embedded in the report")
 
 
 def _b64(path: Path) -> str:
@@ -623,10 +631,10 @@ def build_html(
     trades: pd.DataFrame,
     monthly: pd.Series,
     activity: dict,
-    price_paths: list[tuple[str, Path]],
+    price_charts: list[tuple[str, str]],
 ) -> Path:
     equity_img = _b64(prefix.with_name(prefix.name + "_equity.png"))
-    price_images = [(symbol, _b64(path)) for symbol, path in price_paths]
+    plotly_js = po.get_plotlyjs()
     activity_path = prefix.with_name(prefix.name + "_activity.png")
     activity_img = _b64(activity_path) if activity_path.exists() else ""
     metrics_rows = []
@@ -736,7 +744,9 @@ img {{ max-width: 100%; }}
 .price-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }}
 .price-grid h4 {{ margin: 0 0 4px 0; }}
 @media (max-width: 1100px) {{ .price-grid {{ grid-template-columns: 1fr; }} }}
-</style></head><body>
+</style>
+<script type="text/javascript">{plotly_js}</script>
+</head><body>
 <h1>Core + Satellite Portfolio Report (Dynamic Universe)</h1>
 <p>1h BTC long-only core (40%) + 4h/1h XS perp ensemble satellite (60%).</p>
 <div class="note">
@@ -766,12 +776,12 @@ all-20-perp period (2020-09 onward) and are aggregate portfolio position episode
 <img src="data:image/png;base64,{equity_img}" alt="equity">
 <h2>Per-coin Prices and Trades</h2>
 <div class="note">
-<b>Chart legend:</b> green background = satellite long position. Arrows show the last 90 days:
-green up = long entry, red down = long exit. BTC also shows core spot entries/exits. All trades
-are in the table below; the chart zooms recent arrows so they remain readable.
+<b>Chart legend:</b> green up triangle = long entry, red down triangle = long exit.
+BTC also shows core spot entries (blue diamond) and exits (orange X). Every trade is plotted;
+use the 90D / 1Y / ALL buttons, drag to pan, scroll to zoom, and hover for details.
 </div>
 <div class="price-grid">
-{''.join(f'<div><h4>{symbol}</h4><img src="data:image/png;base64,{image}" alt="{symbol}"></div>' for symbol, image in price_images)}
+{''.join(f'<div><h4>{symbol}</h4>{chart}</div>' for symbol, chart in price_charts)}
 </div>
 <h2>Trading Activity</h2>
 {activity_html}
