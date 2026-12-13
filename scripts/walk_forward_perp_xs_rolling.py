@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from perp.attribution import concentration_stats, extract_trades
-from perp.data import DEFAULT_UNIVERSE, fetch_universe
+from perp.data import DEFAULT_CANDIDATES, fetch_universe
 from perp.momentum import PerpBacktestConfig, metrics_for_period, run_perp_momentum_backtest
 from perp.universe import build_dynamic_universe, expand_universe_mask
 
@@ -32,7 +32,7 @@ def parse_list(value: str, cast):
 
 def parse_arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--symbols", default=",".join(DEFAULT_UNIVERSE))
+    parser.add_argument("--symbols", default=",".join(DEFAULT_CANDIDATES))
     parser.add_argument("--interval", default="4h", choices=["1h", "2h", "4h", "1d"])
     parser.add_argument("--days", type=int, default=1825)
     parser.add_argument("--train-years", type=int, default=2)

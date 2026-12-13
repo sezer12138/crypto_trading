@@ -25,6 +25,19 @@ DEFAULT_UNIVERSE = [
     "DOTUSDT",
 ]
 
+DEFAULT_CANDIDATES = DEFAULT_UNIVERSE + [
+    "LTCUSDT",
+    "TRXUSDT",
+    "BCHUSDT",
+    "ETCUSDT",
+    "XLMUSDT",
+    "ATOMUSDT",
+    "FILUSDT",
+    "NEARUSDT",
+    "UNIUSDT",
+    "AAVEUSDT",
+]
+
 INTERVAL_MINUTES = {"1h": 60, "2h": 120, "4h": 240, "1d": 1440}
 FAPI_BASE = os.environ.get("BINANCE_FAPI_BASE", "https://fapi.binance.com")
 
