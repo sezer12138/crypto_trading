@@ -216,7 +216,70 @@ python scripts/walk_forward_perp_xs_rolling.py \
 
 Outputs: `results/walk_forward_perp_xs_rolling_grid.csv`, `_folds.csv`, `_summary.json`.
 
-## 7. Limitations
+## 7. Time concentration and capital efficiency
+
+### Monthly contribution
+
+For the target-20% ensemble OOS curve (31 months):
+
+| Statistic | Value |
+|---|---:|
+| Positive months | 51.6% |
+| Best month | +22.12% (Nov 2024) |
+| Worst month | -4.72% (Oct 2024) |
+| Top 3 months PnL | 4,014 USDT |
+| Top 5 months PnL | 4,881 USDT |
+| Top 3 share of total PnL | **101.0%** |
+| Top 5 share of total PnL | **122.9%** |
+| Effective number of months | **6.0** |
+
+The top-three months account for more than 100% of total PnL because all other months are net
+negative. The equity curve is stepwise: the ensemble is not a steady monthly return stream; it
+waits for rare broad momentum episodes and earns most of its return in a few months.
+
+![Monthly contribution](results/perp_ensemble_monthly.png)
+
+This is the main weakness of the XS ensemble: trade concentration is moderate (top 10 trades
+~20% of PnL), but **time concentration is extreme**.
+
+### Capital efficiency variants
+
+Raising the portfolio volatility target scales exposure and return, but does not fix time
+concentration:
+
+| Portfolio vol target | CAGR | Vol | Max DD | Avg gross | 2x-cost CAGR | Top-3 month share |
+|---|---:|---:|---:|---:|---:|---:|
+| 20% | 14.33% | 11.61% | -9.92% | 6.8% | 10.18% | 101.0% |
+| 30% | 21.45% | 17.28% | -14.46% | 10.0% | 14.98% | 102.7% |
+| 40% | 28.22% | 22.64% | -18.63% | 13.0% | 19.46% | 104.8% |
+
+Sharpe stays roughly 1.21 in all three; the higher target is mostly leverage on the same signal.
+The top-3 month share even rises because the same few months are scaled up.
+
+### What to optimize instead
+
+1. **Treat XS as a satellite, not a full-capital strategy.**  
+   Allocate 10–30% of capital to XS at a 20–30% vol target, and keep the rest in the 1h core,
+   funding carry, or cash. Idle cash is a feature of a rare-event strategy; forcing it to be
+   fully invested would add leverage and drawdown without adding signal.
+
+2. **Use a second, low-correlation strategy.**  
+   The 1h long-only Momentum and funding/basis carry are better uses of idle capital than
+   increasing XS leverage. Measure the blended portfolio's correlation and drawdown.
+
+3. **Increase the opportunity set, not the leverage.**  
+   Add more liquid perps, a 1h XS variant, or a second timeframe. More independent signals can
+   raise time invested; leverage cannot.
+
+4. **Use dynamic risk budgeting.**  
+   Scale XS up when signal breadth is high and down when only one or two assets qualify. Do not
+   use a fixed higher vol target through dead periods.
+
+5. **Only add margin/leverage after a liquidation model.**  
+   If gross is raised above 1x, the backtest must include maintenance margin, liquidation, and
+   funding on margin. The current results use 1x and no liquidation model.
+
+## 8. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
   assumes the position can always be held and rebalanced; it does not simulate maintenance
@@ -230,7 +293,7 @@ Outputs: `results/walk_forward_perp_xs_rolling_grid.csv`, `_folds.csv`, `_summar
 - Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
 - No live perp execution layer yet; the current live code is spot long/flat.
 
-## 8. Reproduce
+## 9. Reproduce
 
 ```bash
 cd /Users/yangwenkai/code/crypto_trading-live
@@ -248,7 +311,7 @@ python scripts/backtest_perp_momentum.py \
 
 Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
 
-## 9. Next steps
+## 10. Next steps
 
 1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
 2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.

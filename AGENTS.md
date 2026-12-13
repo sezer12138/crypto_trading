@@ -88,6 +88,10 @@ python scripts/walk_forward_perp_xs.py \
 python scripts/walk_forward_perp_xs_rolling.py \
   --train-years 2 --validation-months 6 --test-months 6 --step-months 6
 
+# Monthly PnL / time-concentration analysis for an ensemble equity curve
+python scripts/analyze_perp_ensemble.py \
+  --equity results/walk_forward_perp_xs_rolling_ensemble_oos_equity.csv
+
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
 
