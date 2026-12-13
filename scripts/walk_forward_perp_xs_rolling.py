@@ -21,6 +21,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from perp.attribution import concentration_stats, extract_trades
 from perp.data import DEFAULT_UNIVERSE, fetch_universe
 from perp.momentum import PerpBacktestConfig, metrics_for_period, run_perp_momentum_backtest
+from perp.universe import build_dynamic_universe, expand_universe_mask
 
 LOGGER = logging.getLogger("perp.rolling")
 
@@ -40,6 +41,10 @@ def parse_arguments(argv=None):
     parser.add_argument("--step-months", type=int, default=6)
     parser.add_argument("--thresholds", default="0.02,0.035,0.055")
     parser.add_argument("--n-values", default="1,2,3")
+    parser.add_argument("--dynamic-universe", action="store_true")
+    parser.add_argument("--top-n", type=int, default=10)
+    parser.add_argument("--lookback-days", type=int, default=30)
+    parser.add_argument("--min-history-days", type=int, default=30)
     parser.add_argument("--roc-period", type=int, default=0)
     parser.add_argument("--momentum-period", type=int, default=0)
     parser.add_argument("--trend-window", type=int, default=0)
@@ -173,6 +178,20 @@ def main(argv=None) -> None:
         raise SystemExit("No perp data fetched")
 
     full_index = pd.concat([frame["close"] for frame in prices.values()], axis=1).index
+    universe_mask = None
+    if args.dynamic_universe:
+        monthly_mask = build_dynamic_universe(
+            prices,
+            top_n=args.top_n,
+            lookback_days=args.lookback_days,
+            min_history_days=args.min_history_days,
+        )
+        universe_mask = expand_universe_mask(monthly_mask, full_index)
+        LOGGER.info(
+            "Dynamic universe: %d symbols, %d monthly selections",
+            universe_mask.shape[1],
+            len(monthly_mask),
+        )
     data_start = full_index.min()
     data_end = full_index.max()
     folds = generate_folds(
@@ -193,10 +212,16 @@ def main(argv=None) -> None:
         for n_side in n_values:
             key = f"th={threshold:.3f},n={n_side}"
             results[key] = run_perp_momentum_backtest(
-                prices, funding, build_config(args, threshold, n_side)
+                prices,
+                funding,
+                build_config(args, threshold, n_side),
+                universe_mask=universe_mask,
             )
             stress_results[key] = run_perp_momentum_backtest(
-                prices, stress_funding, build_config(args, threshold, n_side, 2.0)
+                prices,
+                stress_funding,
+                build_config(args, threshold, n_side, 2.0),
+                universe_mask=universe_mask,
             )
 
     fold_rows = []
@@ -399,6 +424,17 @@ def main(argv=None) -> None:
     pd.DataFrame(fold_rows).to_csv(
         output_prefix.with_name(output_prefix.name + "_folds.csv"), index=False
     )
+    if args.dynamic_universe:
+        monthly_mask.to_csv(output_prefix.with_name(output_prefix.name + "_universe.csv"))
+        changes = (monthly_mask.astype(int).diff().abs().sum(axis=1) / 2).dropna()
+        summary["dynamic_universe"] = {
+            "candidate_symbols": len(monthly_mask.columns),
+            "top_n": args.top_n,
+            "months": len(monthly_mask),
+            "avg_holdings": float(monthly_mask.sum(axis=1).mean()),
+            "avg_monthly_changes": float(changes.mean()) if len(changes) else 0.0,
+            "median_monthly_changes": float(changes.median()) if len(changes) else 0.0,
+        }
     summary_path = output_prefix.with_name(output_prefix.name + "_summary.json")
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 

@@ -403,7 +403,54 @@ The report contains:
 
 Report: `results/portfolio_10y_report.html`.
 
-## 11. Limitations
+## 11. Dynamic monthly universe (top 10 by 30-day volume)
+
+The fixed top-10 basket is selected with hindsight. A more realistic test selects the universe
+point-in-time:
+
+- candidate pool: 20 large/liquid USDT perps;
+- ranking: trailing 30-day average dollar volume (`close * volume` proxy when quote volume is
+  not cached);
+- rebalance: monthly, using only data available before the month start;
+- new listings: require at least 30 daily observations before they can be selected;
+- top 10 selected each month; fewer only when the candidate pool has insufficient history.
+
+Universe behavior over 87 monthly selections:
+
+| Statistic | Value |
+|---|---:|
+| Candidate symbols | 20 |
+| Average holdings | 9.5 |
+| Average monthly changes | 1.25 |
+| Median monthly changes | 1 |
+| BTC selection frequency | 86/87 |
+| ETH selection frequency | 84/87 |
+
+### Results
+
+| Variant | CAGR | Vol | Sharpe | Max DD | 2x-cost CAGR | 2x-cost Sharpe |
+|---|---:|---:|---:|---:|---:|---:|
+| Dynamic 4h ensemble | 8.32% | 11.19% | 0.77 | -9.02% | 4.68% | 0.46 |
+| Dynamic 1h ensemble | 16.03% | 11.26% | 1.38 | -17.05% | 7.34% | 0.69 |
+| Dynamic 4h+1h blend | 12.23% | 10.16% | 1.19 | -8.40% | 6.12% | 0.64 |
+| Dynamic 40% core / 60% satellite | 13.06% | 10.88% | 1.18 | -7.18% | 9.33% | 0.88 |
+| Fixed top-10 4h+1h blend (reference) | 15.83% | 10.63% | 1.43 | -10.41% | 8.83% | 0.85 |
+
+### Interpretation
+
+- **Dynamic selection does not improve returns.** The fixed top-10 result is better, but that is
+  partly because the fixed basket was chosen with hindsight.
+- **The fixed top-10 backtest has survivorship/selection bias.** It includes coins that are
+  liquid and survived to today. The dynamic universe is the more honest baseline.
+- Dynamic 1h is similar to fixed 1h, but dynamic 4h is materially worse. Monthly universe
+  rotation adds some cost and can drop coins just before they contribute.
+- The dynamic 4h+1h blend still has time concentration: top-3 months are 121.4% of total PnL
+  (HHI 0.263, effective 3.8 months), worse than the fixed blend.
+
+**Recommendation:** use the dynamic universe as the realistic research baseline. Do not treat
+the fixed top-10 result as a live expectation.
+
+## 12. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
   assumes the position can always be held and rebalanced; it does not simulate maintenance
@@ -417,7 +464,7 @@ Report: `results/portfolio_10y_report.html`.
 - Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
 - No live perp execution layer yet; the current live code is spot long/flat.
 
-## 12. Reproduce
+## 13. Reproduce
 
 ```bash
 cd /Users/yangwenkai/code/crypto_trading-live
@@ -435,7 +482,7 @@ python scripts/backtest_perp_momentum.py \
 
 Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
 
-## 13. Next steps
+## 14. Next steps
 
 1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
 2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.

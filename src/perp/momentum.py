@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 import math
-from typing import Dict
+from typing import Dict, Optional
 
 import numpy as np
 import pandas as pd
@@ -128,12 +128,17 @@ def _volatility_weight(
 
 
 def _time_series_weights(
-    closes: pd.DataFrame, config: PerpBacktestConfig, bars_per_year: float
+    closes: pd.DataFrame,
+    config: PerpBacktestConfig,
+    bars_per_year: float,
+    universe_mask: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     raw = pd.DataFrame(0.0, index=closes.index, columns=closes.columns)
     for symbol in closes.columns:
         state, _ = _momentum_state(closes[symbol], config)
         raw[symbol] = state * _volatility_weight(closes[symbol], config, bars_per_year)
+    if universe_mask is not None:
+        raw = raw.where(universe_mask, 0.0)
     raw = raw.clip(-config.max_asset_weight, config.max_asset_weight)
     gross = raw.abs().sum(axis=1)
     scale = pd.Series(1.0, index=closes.index)
@@ -143,7 +148,11 @@ def _time_series_weights(
     return raw.mul(scale, axis=0).fillna(0.0)
 
 
-def _cross_sectional_weights(closes: pd.DataFrame, config: PerpBacktestConfig) -> pd.DataFrame:
+def _cross_sectional_weights(
+    closes: pd.DataFrame,
+    config: PerpBacktestConfig,
+    universe_mask: Optional[pd.DataFrame] = None,
+) -> pd.DataFrame:
     scores = pd.DataFrame(index=closes.index, columns=closes.columns, dtype=float)
     long_ok = pd.DataFrame(False, index=closes.index, columns=closes.columns)
     short_ok = pd.DataFrame(False, index=closes.index, columns=closes.columns)
@@ -155,6 +164,9 @@ def _cross_sectional_weights(closes: pd.DataFrame, config: PerpBacktestConfig) -
         scores[symbol] = roc / vol.replace(0.0, np.nan)
         long_ok[symbol] = (roc > config.threshold) & (close > trend)
         short_ok[symbol] = (roc < -config.threshold) & (close < trend)
+        if universe_mask is not None:
+            long_ok[symbol] &= universe_mask[symbol]
+            short_ok[symbol] &= universe_mask[symbol]
     scores = scores.where(long_ok | short_ok).fillna(-np.inf)
 
     weights = pd.DataFrame(0.0, index=closes.index, columns=closes.columns)
@@ -176,13 +188,19 @@ def _cross_sectional_weights(closes: pd.DataFrame, config: PerpBacktestConfig) -
 
 
 def build_weights(
-    closes: pd.DataFrame, config: PerpBacktestConfig, bars_per_year: float
+    closes: pd.DataFrame,
+    config: PerpBacktestConfig,
+    bars_per_year: float,
+    universe_mask: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     """Build target portfolio weights from close prices."""
+    if universe_mask is not None:
+        universe_mask = universe_mask.reindex(closes.index, method="ffill")
+        universe_mask = universe_mask.reindex(columns=closes.columns).fillna(False).astype(bool)
     if config.mode == "ts":
-        weights = _time_series_weights(closes, config, bars_per_year)
+        weights = _time_series_weights(closes, config, bars_per_year, universe_mask)
     else:
-        weights = _cross_sectional_weights(closes, config)
+        weights = _cross_sectional_weights(closes, config, universe_mask)
 
     if config.rebalance_every > 1:
         mask = pd.Series(False, index=weights.index)
@@ -254,6 +272,7 @@ def run_perp_momentum_backtest(
     prices: Dict[str, pd.DataFrame],
     funding: Dict[str, pd.Series],
     config: PerpBacktestConfig,
+    universe_mask: Optional[pd.DataFrame] = None,
 ) -> PerpBacktestResult:
     """Run a causal close-to-close long/short perp Momentum portfolio backtest."""
     config.validate()
@@ -270,7 +289,7 @@ def run_perp_momentum_backtest(
         raise ValueError("Not enough price history for the configured lookbacks")
 
     bars_per_year = _bars_per_year(closes.index)
-    weights = build_weights(closes, config, bars_per_year)
+    weights = build_weights(closes, config, bars_per_year, universe_mask)
     asset_returns = closes.pct_change().fillna(0.0)
 
     funding_frame = pd.DataFrame(0.0, index=closes.index, columns=closes.columns)
