@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 323 tests passing (`pytest tests/ -q`).
+- Full test suite: 320 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 
 ## Commands
@@ -76,52 +76,27 @@ python run_backtest.py --coin btc --strategy momentum --plain-momentum
 python run_backtest.py --coin btc --strategy momentum --interval 1m --days 30 \
   --stop-loss-pct 0.01 --max-trades-per-day 1000 --no-viz
 
-# Multi-asset long/short perp Momentum research backtest
-python scripts/backtest_perp_momentum.py --interval 4h --days 1825 --mode both \
-  --threshold 0.02 --portfolio-target-vol 0.20
-
-# XS walk-forward: 3y train / 1y validation / 1y test
-python scripts/walk_forward_perp_xs.py \
-  --thresholds 0.02,0.035,0.055 --n-values 1,2,3,4
-
-# Rolling 2y/6m/6m walk-forward + equal-weight parameter ensemble
+# Rolling long-only 2y/6m/6m walk-forward + equal-weight parameter ensemble
 python scripts/walk_forward_perp_xs_rolling.py \
   --train-years 2 --validation-months 6 --test-months 6 --step-months 6
 
-# Monthly PnL / time-concentration analysis for an ensemble equity curve
+# Monthly PnL / time-concentration analysis for the long-only ensemble
 python scripts/analyze_perp_ensemble.py \
-  --equity results/walk_forward_perp_xs_rolling_ensemble_oos_equity.csv
+  --equity results/wf_longonly_4h_ensemble_oos_equity.csv
 
-# Blend 4h and 1h ensemble equity curves
+# Blend 4h and 1h long-only ensemble equity curves
 python scripts/combine_perp_timeframes.py \
-  --equity-a results/walk_forward_perp_xs_rolling_ensemble_oos_equity.csv \
-  --equity-b results/wf_top10_1h_ensemble_oos_equity.csv --weight-a 0.5
+  --equity-a results/wf_longonly_4h_ensemble_oos_equity.csv \
+  --equity-b results/wf_longonly_1h_ensemble_oos_equity.csv --weight-a 0.5
 
-# Search the 1h core / XS satellite allocation
+# Search the 1h core / long-only satellite allocation
 python scripts/blend_core_satellite.py \
-  --core-data data/historical/btc_1h_1825d.csv \
-  --satellite-equity results/perp_mtf_1x_equity.csv \
-  --satellite-2x-equity results/perp_mtf_2x_equity.csv
+  --core-data data/historical/btc_1h_3650d.csv \
+  --satellite-equity results/perp_mtf_longonly_1x_equity.csv \
+  --satellite-2x-equity results/perp_mtf_longonly_2x_equity.csv
 
-# Build the max-history core+satellite HTML report with trades and price curves
+# Build the max-history core+satellite HTML report
 python scripts/build_portfolio_report.py
-
-# Dynamic monthly top-10 universe walk-forward
-python scripts/walk_forward_perp_xs_rolling.py --dynamic-universe \
-  --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,LTCUSDT,TRXUSDT,BCHUSDT,ETCUSDT,XLMUSDT,ATOMUSDT,FILUSDT,NEARUSDT,UNIUSDT,AAVEUSDT
-
-# Separate short-sleeve parameter exploration
-python scripts/explore_short_sleeve.py
-
-# Rolling walk-forward search for the short sleeve
-python scripts/walk_forward_short_sleeve.py
-
-# Short-sleeve grids on smaller bars
-python scripts/explore_short_sleeve_timeframes.py --interval 15m
-python scripts/explore_short_sleeve_timeframes.py --interval 5m
-
-# Daily trend-short walk-forward
-python scripts/walk_forward_short_sleeve_daily.py
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
@@ -361,12 +336,11 @@ Four entry points:
 - `tests/test_trailing_stop.py` — ATR trailing-stop ratcheting, opt-in defaults, time stops.
 - `tests/test_walk_forward.py` — window contiguity, train-only selection, stitched artifacts.
 - `tests/test_benchmarks.py` — benchmark parsing, returns/drawdown, failure omission, HTML card.
-- `tests/test_perp_momentum.py` — long/short perp signal direction, costs/funding, XS selection,
-  period metrics, and trade attribution.
+- `tests/test_perp_momentum.py` — long-only perp selection, costs/funding, period metrics,
+  and trade attribution.
 - `tests/test_perp_walk_forward.py` — rolling fold generation and summary math.
 - `tests/test_core_satellite_blend.py` — core/satellite blend math and allocation search.
 - `tests/test_perp_universe.py` — monthly volume ranking, listing exclusion, and mask application.
-- `tests/test_perp_short_sleeve.py` — short entries, stop exits, and finite metrics.
 - `tests/test_live_exchange.py` — Binance/OKX signatures, candle parsing, paper fills.
 - `tests/test_live_config.py` — config validation and the live-mode safety gate.
 - `tests/test_live_risk.py` — stop, notional, daily-loss, drawdown, stale-data checks.
@@ -405,8 +379,8 @@ Four entry points:
   not the index itself. Benchmark availability depends on the external Nasdaq quote API.
 - The live layer is spot-only, one symbol per process, and checks stops at poll granularity.
   It has no WebSocket execution, exchange-side bracket orders, or portfolio layer.
-- `src/perp/` is a research backtester only. It does not model margin, liquidation, borrow, or
-  exchange order execution; there is no live perp execution path yet.
+- `src/perp/` is a long-only research backtester. It does not model margin, liquidation,
+  borrow, or exchange order execution; there is no perp live execution path yet.
 
 ## Network Configuration (restricted regions)
 

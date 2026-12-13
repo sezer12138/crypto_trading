@@ -132,8 +132,8 @@ def run_satellite(interval: str, prices, funding, universe_mask=None):
     if len(prices) < len(SYMBOLS):
         LOGGER.warning("Only %d/%d symbols loaded for %s", len(prices), len(SYMBOLS), interval)
     params = {
-        "4h": dict(roc_period=4, momentum_period=3, trend_window=375, vol_lookback=180),
-        "1h": dict(roc_period=16, momentum_period=12, trend_window=1500, vol_lookback=720),
+        "4h": dict(roc_period=4, trend_window=375, vol_lookback=180),
+        "1h": dict(roc_period=16, trend_window=1500, vol_lookback=720),
     }[interval]
     results = []
     for threshold in THRESHOLDS:
@@ -144,9 +144,7 @@ def run_satellite(interval: str, prices, funding, universe_mask=None):
                 gross_leverage=1.0,
                 portfolio_target_vol=0.20,
                 threshold=threshold,
-                mode="xs",
                 n_long=n_side,
-                n_short=n_side,
                 rebalance_every=6,
                 **params,
             )
@@ -216,15 +214,6 @@ def build_price_charts(
             alpha=0.08,
             label="Satellite long",
         )
-        ax.fill_between(
-            close.index,
-            ymin - padding,
-            ymax + padding,
-            where=position < 0,
-            color="#d62728",
-            alpha=0.08,
-            label="Satellite short",
-        )
 
         recent = trades[
             (trades["symbol"] == symbol)
@@ -239,10 +228,8 @@ def build_price_charts(
                 continue
             if trade["sleeve"] == "core":
                 entry_color, exit_color = "#08306b", "#ff7f0e"
-            elif trade["direction"] == "long":
-                entry_color, exit_color = "#2ca02c", "#d62728"
             else:
-                entry_color, exit_color = "#9467bd", "#1f77b4"
+                entry_color, exit_color = "#2ca02c", "#d62728"
             # Entry arrow points up to the entry price; exit arrow points down.
             ax.annotate(
                 "",
@@ -281,24 +268,6 @@ def build_price_charts(
             Line2D(
                 [0],
                 [0],
-                marker="v",
-                color="w",
-                markerfacecolor="#9467bd",
-                markersize=7,
-                label="Short entry ↓",
-            ),
-            Line2D(
-                [0],
-                [0],
-                marker="^",
-                color="w",
-                markerfacecolor="#1f77b4",
-                markersize=7,
-                label="Short exit ↑",
-            ),
-            Line2D(
-                [0],
-                [0],
                 marker="D",
                 color="w",
                 markerfacecolor="#08306b",
@@ -317,7 +286,7 @@ def build_price_charts(
         ]
         ax.legend(handles=legend, loc="upper left", fontsize=7, ncol=3, framealpha=0.85)
         ax.set_title(
-            f"{symbol}: green/red background = satellite long/short; arrows = last {window_days} days"
+            f"{symbol}: green background = satellite long; arrows = last {window_days} days"
         )
         ax.set_ylabel("Price")
         ax.grid(alpha=0.15)
@@ -797,10 +766,9 @@ all-20-perp period (2020-09 onward) and are aggregate portfolio position episode
 <img src="data:image/png;base64,{equity_img}" alt="equity">
 <h2>Per-coin Prices and Trades</h2>
 <div class="note">
-<b>Chart legend:</b> background shading = satellite aggregate position (green long, red short).
-Arrows show the last 90 days: green up = long entry, red down = long exit; purple down = short
-entry, blue up = short exit. BTC also shows core spot entries/exits. All trades are in the table
-below; the chart zooms recent arrows so they remain readable.
+<b>Chart legend:</b> green background = satellite long position. Arrows show the last 90 days:
+green up = long entry, red down = long exit. BTC also shows core spot entries/exits. All trades
+are in the table below; the chart zooms recent arrows so they remain readable.
 </div>
 <div class="price-grid">
 {''.join(f'<div><h4>{symbol}</h4><img src="data:image/png;base64,{image}" alt="{symbol}"></div>' for symbol, image in price_images)}

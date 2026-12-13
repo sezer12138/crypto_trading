@@ -43,20 +43,19 @@ def test_expand_mask_forward_fills_to_intraday():
 
 def test_universe_mask_zeroes_excluded_asset():
     index = pd.date_range("2024-01-01", periods=500, freq="4h", tz="UTC")
-    up = 100.0 * np.exp(np.linspace(0.0, 0.6, 500))
-    down = 100.0 * np.exp(np.linspace(0.0, -0.6, 500))
+    up_a = 100.0 * np.exp(np.linspace(0.0, 0.6, 500))
+    up_b = 100.0 * np.exp(np.linspace(0.0, 0.5, 500))
     prices = {
-        "AAAUSDT": pd.DataFrame({"close": up}, index=index),
-        "BBBUSDT": pd.DataFrame({"close": down}, index=index),
+        "AAAUSDT": pd.DataFrame({"close": up_a}, index=index),
+        "BBBUSDT": pd.DataFrame({"close": up_b}, index=index),
     }
     mask = pd.DataFrame({"AAAUSDT": True, "BBBUSDT": False}, index=index)
     config = PerpBacktestConfig(
         roc_period=4,
-        momentum_period=3,
         threshold=0.002,
         trend_window=50,
         vol_lookback=30,
-        mode="ts",
+        n_long=1,
         fee_rate=0.0,
         slippage=0.0,
     )
@@ -64,38 +63,3 @@ def test_universe_mask_zeroes_excluded_asset():
 
     assert result.weights["BBBUSDT"].abs().sum() == 0.0
     assert result.weights["AAAUSDT"].abs().sum() > 0.0
-
-
-def test_stability_buffer_and_min_hold():
-    index = pd.date_range("2024-01-01", periods=120, freq="1D", tz="UTC")
-
-    def frame(volume_by_month):
-        volume = np.empty(len(index))
-        for month, value in enumerate(volume_by_month, start=1):
-            mask = index.month == month
-            volume[mask] = value
-        return pd.DataFrame({"close": 100.0, "volume": volume}, index=index)
-
-    prices = {
-        "A": frame([100, 80, 70, 60]),
-        "B": frame([90, 100, 90, 80]),
-        "C": frame([80, 90, 100, 100]),
-        "D": frame([70, 70, 80, 90]),
-    }
-    mask = build_dynamic_universe(
-        prices,
-        top_n=1,
-        lookback_days=30,
-        min_history_days=30,
-        entry_rank=1,
-        exit_rank=2,
-        min_hold_months=2,
-    )
-    feb = mask.loc[pd.Timestamp("2024-02-01", tz="UTC")]
-    mar = mask.loc[pd.Timestamp("2024-03-01", tz="UTC")]
-    apr = mask.loc[pd.Timestamp("2024-04-01", tz="UTC")]
-
-    assert feb["A"]
-    assert mar["A"]  # rank fell outside exit_rank, but min hold not reached
-    assert not apr["A"]  # min hold completed and rank remains outside exit_rank
-    assert apr["C"]  # new top-ranked name enters

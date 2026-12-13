@@ -50,7 +50,6 @@ def parse_arguments(argv=None):
     parser.add_argument("--exit-rank", type=int, default=12)
     parser.add_argument("--min-hold-months", type=int, default=2)
     parser.add_argument("--roc-period", type=int, default=0)
-    parser.add_argument("--momentum-period", type=int, default=0)
     parser.add_argument("--trend-window", type=int, default=0)
     parser.add_argument("--vol-lookback", type=int, default=0)
     parser.add_argument("--portfolio-target-vol", type=float, default=0.20)
@@ -96,10 +95,10 @@ def generate_folds(
 def interval_defaults(interval: str) -> dict:
     """Time-equivalent lookbacks for the supported intervals."""
     return {
-        "1h": {"roc_period": 16, "momentum_period": 12, "trend_window": 1500, "vol_lookback": 720},
-        "2h": {"roc_period": 8, "momentum_period": 6, "trend_window": 750, "vol_lookback": 360},
-        "4h": {"roc_period": 4, "momentum_period": 3, "trend_window": 375, "vol_lookback": 180},
-        "1d": {"roc_period": 1, "momentum_period": 1, "trend_window": 63, "vol_lookback": 30},
+        "1h": {"roc_period": 16, "trend_window": 1500, "vol_lookback": 720},
+        "2h": {"roc_period": 8, "trend_window": 750, "vol_lookback": 360},
+        "4h": {"roc_period": 4, "trend_window": 375, "vol_lookback": 180},
+        "1d": {"roc_period": 1, "trend_window": 63, "vol_lookback": 30},
     }[interval]
 
 
@@ -114,12 +113,9 @@ def build_config(
         portfolio_target_vol=args.portfolio_target_vol,
         threshold=threshold,
         roc_period=args.roc_period or defaults["roc_period"],
-        momentum_period=args.momentum_period or defaults["momentum_period"],
         trend_window=args.trend_window or defaults["trend_window"],
         vol_lookback=args.vol_lookback or defaults["vol_lookback"],
-        mode="xs",
         n_long=n_side,
-        n_short=n_side,
         rebalance_every=args.rebalance_every,
     )
 

@@ -450,7 +450,7 @@ parser.add_argument(
 
 ## 🔬 分钟级策略调研
 
-多品种、合约 long/short Momentum 的研究与回测结果见
+多品种、合约 long-only Momentum 的研究与回测结果见
 [PERP_MOMENTUM_RESEARCH.md](PERP_MOMENTUM_RESEARCH.md)。
 
 分钟级（1m）策略是否适合 Momentum、剥头皮/做市如何设计、需要哪些数据和模拟器，见

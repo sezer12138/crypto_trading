@@ -1,4 +1,4 @@
-"""Tests for the multi-asset long/short perp Momentum research backtest."""
+"""Tests for the long-only cross-sectional perp Momentum backtest."""
 
 import sys
 from pathlib import Path
@@ -25,28 +25,25 @@ def _prices(periods=500):
 def _config(**overrides):
     base = dict(
         roc_period=4,
-        momentum_period=3,
         threshold=0.002,
         trend_window=50,
         vol_lookback=30,
-        target_vol=0.30,
-        max_asset_weight=0.50,
+        n_long=1,
         gross_leverage=1.0,
         fee_rate=0.0,
         slippage=0.0,
-        mode="ts",
     )
     base.update(overrides)
     return PerpBacktestConfig(**base)
 
 
-def test_time_series_goes_long_up_and_short_down():
+def test_long_only_selects_up_trend_and_ignores_down_trend():
     result = run_perp_momentum_backtest(_prices(), {}, _config())
 
     assert result.weights["AAAUSDT"].iloc[-1] > 0
-    assert result.weights["BBBUSDT"].iloc[-1] < 0
+    assert result.weights["BBBUSDT"].iloc[-1] == 0
+    assert (result.weights >= -1e-12).all().all()
     assert result.equity.iloc[-1] > result.config.initial_capital
-    assert result.metrics["avg_gross_exposure"] > 0
 
 
 def test_costs_and_funding_reduce_returns():
@@ -63,7 +60,7 @@ def test_costs_and_funding_reduce_returns():
     assert costly.metrics["funding_drag_pct"] > 0
 
 
-def test_cross_sectional_selects_top_and_bottom():
+def test_long_only_selects_strongest_names():
     index = pd.date_range("2024-01-01", periods=500, freq="4h", tz="UTC")
     prices = {
         "A": pd.DataFrame({"close": 100 * np.exp(np.linspace(0, 0.8, 500))}, index=index),
@@ -71,20 +68,13 @@ def test_cross_sectional_selects_top_and_bottom():
         "C": pd.DataFrame({"close": 100 * np.exp(np.linspace(0, -0.3, 500))}, index=index),
         "D": pd.DataFrame({"close": 100 * np.exp(np.linspace(0, -0.8, 500))}, index=index),
     }
-    config = _config(
-        mode="xs",
-        n_long=1,
-        n_short=1,
-        threshold=0.001,
-        portfolio_target_vol=0.0,
-        rebalance_every=1,
-    )
+    config = _config(n_long=1, threshold=0.001, portfolio_target_vol=0.0, rebalance_every=1)
     result = run_perp_momentum_backtest(prices, {}, config)
 
     assert result.weights["A"].iloc[-1] > 0
-    assert result.weights["D"].iloc[-1] < 0
     assert abs(result.weights["B"].iloc[-1]) < 1e-9
     assert abs(result.weights["C"].iloc[-1]) < 1e-9
+    assert abs(result.weights["D"].iloc[-1]) < 1e-9
 
 
 def test_metrics_are_finite():
@@ -95,14 +85,9 @@ def test_metrics_are_finite():
 
 def test_portfolio_vol_target_respects_gross_cap():
     prices = _prices()
-    config = _config(
-        gross_leverage=0.5,
-        portfolio_target_vol=0.50,
-        target_vol=0.30,
-        max_asset_weight=0.50,
-    )
+    config = _config(gross_leverage=0.5, portfolio_target_vol=0.50)
     result = run_perp_momentum_backtest(prices, {}, config)
-    gross = result.weights.abs().sum(axis=1)
+    gross = result.weights.sum(axis=1)
     assert gross.max() <= 0.5 + 1e-12
 
 
@@ -131,33 +116,3 @@ def test_trade_attribution_sums_to_asset_pnl():
     stats = concentration_stats(trades)
     assert stats["trades"] == len(trades)
     assert np.isfinite(stats["top5_share_pct"])
-
-
-def test_short_selection_ignores_ineligible_names():
-    index = pd.date_range("2024-01-01", periods=500, freq="4h", tz="UTC")
-    prices = {}
-    for i in range(10):
-        close = 100.0 * np.ones(500)
-        if i == 0:
-            close = 100.0 * np.exp(np.linspace(0.0, 0.8, 500))
-        elif i == 9:
-            close = 100.0 * np.exp(np.linspace(0.0, -0.8, 500))
-        prices[f"A{i}"] = pd.DataFrame({"close": close}, index=index)
-    config = PerpBacktestConfig(
-        roc_period=4,
-        momentum_period=3,
-        threshold=0.002,
-        trend_window=50,
-        vol_lookback=30,
-        mode="xs",
-        n_long=1,
-        n_short=1,
-        target_vol=0.30,
-        max_asset_weight=0.50,
-        fee_rate=0.0,
-        slippage=0.0,
-    )
-    result = run_perp_momentum_backtest(prices, {}, config)
-
-    assert result.weights["A0"].iloc[-1] > 0
-    assert result.weights["A9"].iloc[-1] < 0
