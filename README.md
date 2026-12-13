@@ -448,6 +448,11 @@ parser.add_argument(
 ```
 
 
+## 🔬 分钟级策略调研
+
+分钟级（1m）策略是否适合 Momentum、剥头皮/做市如何设计、需要哪些数据和模拟器，见
+[MINUTE_LEVEL_STRATEGY_RESEARCH.md](MINUTE_LEVEL_STRATEGY_RESEARCH.md)。
+
 ## 🤖 实盘 / 模拟盘接入 (Live Trading)
 
 当前仓库包含一套面向 Momentum 的实盘接入层，默认 **paper 模式**，不会下真实订单。完整设计见
