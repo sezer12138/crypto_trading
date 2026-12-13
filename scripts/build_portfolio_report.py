@@ -64,6 +64,9 @@ def parse_args(argv=None):
     parser.add_argument("--interval", default="4h")
     parser.add_argument("--days", type=int, default=3650)
     parser.add_argument("--output-prefix", default="results/portfolio_dynamic")
+    parser.add_argument("--years", type=float, default=0.0, help="Optional trailing window")
+    parser.add_argument("--start", default="")
+    parser.add_argument("--end", default="")
     parser.add_argument("--fixed-universe", action="store_true")
     parser.add_argument("--top-n", type=int, default=10)
     parser.add_argument("--entry-rank", type=int, default=8)
@@ -171,6 +174,8 @@ def core_round_trips(trades) -> pd.DataFrame:
                     "entry": open_trade.timestamp,
                     "exit": trade.timestamp,
                     "bars": int((trade.timestamp - open_trade.timestamp).total_seconds() / 3600),
+                    "holding_hours": (trade.timestamp - open_trade.timestamp).total_seconds()
+                    / 3600,
                     "entry_price": open_trade.price,
                     "exit_price": trade.price,
                     "pnl_usdt": pnl,
@@ -179,6 +184,78 @@ def core_round_trips(trades) -> pd.DataFrame:
             )
             open_trade = None
     return pd.DataFrame(records)
+
+
+def activity_stats(trades: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> dict:
+    """Compute trade frequency, win rate, holding time, and per-sleeve/symbol stats."""
+    if trades.empty:
+        return {
+            "summary": pd.DataFrame(),
+            "by_sleeve": pd.DataFrame(),
+            "by_symbol": pd.DataFrame(),
+            "monthly": pd.Series(dtype=int),
+        }
+    frame = trades.copy()
+    frame["entry"] = pd.to_datetime(frame["entry"], utc=True)
+    frame = frame[(frame["entry"] >= start) & (frame["entry"] <= end)].copy()
+    months = max((end - start).days / 30.44, 1.0)
+    wins = frame[frame["pnl_usdt"] > 0]
+    losses = frame[frame["pnl_usdt"] < 0]
+    gross_win = float(wins["pnl_usdt"].sum())
+    gross_loss = float(losses["pnl_usdt"].sum())
+    sequence = np.sign(frame.sort_values("entry")["pnl_usdt"].to_numpy())
+    max_win_streak = max_loss_streak = current_win = current_loss = 0
+    for value in sequence:
+        if value > 0:
+            current_win += 1
+            current_loss = 0
+        elif value < 0:
+            current_loss += 1
+            current_win = 0
+        else:
+            current_win = current_loss = 0
+        max_win_streak = max(max_win_streak, current_win)
+        max_loss_streak = max(max_loss_streak, current_loss)
+
+    def summarize(group):
+        return {
+            "trades": len(group),
+            "trades_per_month": len(group) / months,
+            "win_rate_pct": (group["pnl_usdt"] > 0).mean() * 100 if len(group) else 0.0,
+            "avg_win_pct": (
+                group.loc[group["pnl_usdt"] > 0, "return_pct"].mean() if len(group) else 0.0
+            ),
+            "avg_loss_pct": (
+                group.loc[group["pnl_usdt"] < 0, "return_pct"].mean() if len(group) else 0.0
+            ),
+            "avg_hold_hours": group["holding_hours"].mean() if len(group) else 0.0,
+            "median_hold_hours": group["holding_hours"].median() if len(group) else 0.0,
+            "pnl_usdt": group["pnl_usdt"].sum(),
+        }
+
+    overall = summarize(frame)
+    overall.update(
+        {
+            "profit_factor": gross_win / abs(gross_loss) if gross_loss < 0 else float("inf"),
+            "trades_per_year": len(frame) / max(months / 12.0, 1e-9),
+            "max_win_streak": max_win_streak,
+            "max_loss_streak": max_loss_streak,
+            "months": months,
+        }
+    )
+    by_sleeve = pd.DataFrame(
+        [{"sleeve": name, **summarize(group)} for name, group in frame.groupby("sleeve")]
+    )
+    by_symbol = pd.DataFrame(
+        [{"symbol": name, **summarize(group)} for name, group in frame.groupby("symbol")]
+    ).sort_values("trades", ascending=False)
+    monthly = frame.set_index("entry").resample("ME").size()
+    return {
+        "summary": pd.DataFrame([overall]),
+        "by_sleeve": by_sleeve,
+        "by_symbol": by_symbol,
+        "monthly": monthly,
+    }
 
 
 def main(argv=None) -> None:
@@ -233,6 +310,12 @@ def main(argv=None) -> None:
     universe_start = max(frame.index.min() for frame in sat_1h_prices.values())
     common_start = max(universe_start, sat_returns.dropna().index.min()).normalize()
     common_end = min(core_daily_returns.index.max(), sat_returns.index.max()).normalize()
+    if args.years and args.years > 0:
+        common_start = max(common_start, common_end - pd.DateOffset(years=int(args.years)))
+    if args.start:
+        common_start = max(common_start, pd.Timestamp(args.start, tz="UTC").normalize())
+    if args.end:
+        common_end = min(common_end, pd.Timestamp(args.end, tz="UTC").normalize())
     index = pd.date_range(common_start, common_end, freq="1D", tz="UTC")
     core = core_daily_returns.reindex(index).fillna(0.0)
     satellite = sat_returns.reindex(index).fillna(0.0)
@@ -257,6 +340,7 @@ def main(argv=None) -> None:
         sat_trades["entry"] = pd.to_datetime(sat_trades["entry"], utc=True)
         sat_trades = sat_trades[sat_trades["entry"] >= index.min()].copy()
         sat_trades["sleeve"] = "satellite"
+        sat_trades["holding_hours"] = sat_trades["bars"].astype(float) * 24.0
         sat_trades["entry_price"] = np.nan
         sat_trades["exit_price"] = np.nan
         sat_trades["entry"] = pd.to_datetime(sat_trades["entry"], utc=True)
@@ -271,6 +355,7 @@ def main(argv=None) -> None:
                     "entry",
                     "exit",
                     "bars",
+                    "holding_hours",
                     "entry_price",
                     "exit_price",
                     "pnl_usdt",
@@ -286,6 +371,7 @@ def main(argv=None) -> None:
                         "entry",
                         "exit",
                         "bars",
+                        "holding_hours",
                         "entry_price",
                         "exit_price",
                         "pnl_usdt",
@@ -298,6 +384,10 @@ def main(argv=None) -> None:
         ],
         ignore_index=True,
     ).sort_values("entry")
+    trades = trades[
+        (pd.to_datetime(trades["entry"], utc=True) >= index.min())
+        & (pd.to_datetime(trades["entry"], utc=True) <= index.max())
+    ].copy()
 
     daily_close = pd.concat(
         {symbol: frame["close"].resample("1D").last() for symbol, frame in sat_1h_prices.items()},
@@ -322,6 +412,7 @@ def main(argv=None) -> None:
                         "entry",
                         "exit",
                         "bars",
+                        "holding_hours",
                         "entry_price",
                         "exit_price",
                         "pnl_usdt",
@@ -334,6 +425,11 @@ def main(argv=None) -> None:
         ],
         ignore_index=True,
     ).sort_values("entry")
+    trades = trades[
+        (pd.to_datetime(trades["entry"], utc=True) >= index.min())
+        & (pd.to_datetime(trades["entry"], utc=True) <= index.max())
+    ].copy()
+    activity = activity_stats(trades, index.min(), index.max())
 
     monthly_equity = (1.0 + combined).cumprod() * 10_000.0
     monthly = monthly_equity.resample("ME").last().pct_change()
@@ -426,6 +522,20 @@ def main(argv=None) -> None:
     fig.savefig(prices_png, dpi=120)
     plt.close(fig)
 
+    activity_monthly = activity["monthly"]
+    if not activity_monthly.empty:
+        fig, ax = plt.subplots(figsize=(12, 4))
+        ax.bar(activity_monthly.index, activity_monthly.values, width=20, color="#1f77b4")
+        ax.set_title("Trades per month")
+        ax.set_ylabel("Trades")
+        ax.grid(alpha=0.2, axis="y")
+        fig.tight_layout()
+        activity_png = prefix.with_name(prefix.name + "_activity.png")
+        fig.savefig(activity_png, dpi=150)
+        plt.close(fig)
+    else:
+        activity_png = None
+
     trades.to_csv(prefix.with_name(prefix.name + "_trades.csv"), index=False)
     monthly.to_frame("return").to_csv(prefix.with_name(prefix.name + "_monthly.csv"))
     equity.to_frame("equity").to_csv(prefix.with_name(prefix.name + "_equity.csv"))
@@ -443,10 +553,13 @@ def main(argv=None) -> None:
         "core_weight": CORE_WEIGHT,
         "satellite_weight": SATELLITE_WEIGHT,
         "trades": int(len(trades)),
+        "activity": activity["summary"].iloc[0].to_dict() if not activity["summary"].empty else {},
+        "activity_by_sleeve": activity["by_sleeve"].to_dict(orient="records"),
+        "activity_by_symbol": activity["by_symbol"].to_dict(orient="records"),
     }
     metrics_path = prefix.with_name(prefix.name + "_metrics.json")
     metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    report = build_html(prefix, metrics, trades, monthly)
+    report = build_html(prefix, metrics, trades, monthly, activity)
     print(json.dumps(metrics, indent=2))
     print(f"Report:  {report}")
     print(f"Trades:  {prefix.with_name(prefix.name + '_trades.csv')}")
@@ -457,9 +570,13 @@ def _b64(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
-def build_html(prefix: Path, metrics: dict, trades: pd.DataFrame, monthly: pd.Series) -> Path:
+def build_html(
+    prefix: Path, metrics: dict, trades: pd.DataFrame, monthly: pd.Series, activity: dict
+) -> Path:
     equity_img = _b64(prefix.with_name(prefix.name + "_equity.png"))
     prices_img = _b64(prefix.with_name(prefix.name + "_prices.png"))
+    activity_path = prefix.with_name(prefix.name + "_activity.png")
+    activity_img = _b64(activity_path) if activity_path.exists() else ""
     metrics_rows = []
     for name in ("core_full", "core_combined_period", "satellite_combined_period", "combined"):
         m = metrics[name]
@@ -492,7 +609,59 @@ def build_html(prefix: Path, metrics: dict, trades: pd.DataFrame, monthly: pd.Se
     trade_view["exit_price"] = trade_view["exit_price"].map(
         lambda x: f"{x:,.2f}" if pd.notna(x) else ""
     )
+    if "bars" in trade_view.columns:
+        trade_view = trade_view.drop(columns=["bars"])
     trades_html = trade_view.to_html(index=False, classes="table", border=0)
+
+    activity_summary = activity["summary"].copy()
+    if not activity_summary.empty:
+        activity_summary["profit_factor"] = activity_summary["profit_factor"].map(
+            lambda x: "inf" if np.isinf(x) else f"{x:.2f}"
+        )
+        for column in (
+            "trades_per_month",
+            "trades_per_year",
+            "avg_hold_hours",
+            "median_hold_hours",
+        ):
+            if column in activity_summary:
+                activity_summary[column] = activity_summary[column].map(lambda x: f"{x:.1f}")
+        for column in ("win_rate_pct", "avg_win_pct", "avg_loss_pct"):
+            if column in activity_summary:
+                activity_summary[column] = activity_summary[column].map(lambda x: f"{x:.2f}%")
+        activity_summary["pnl_usdt"] = activity_summary["pnl_usdt"].map(lambda x: f"{x:,.2f}")
+        activity_summary = activity_summary[
+            [
+                "trades",
+                "trades_per_month",
+                "trades_per_year",
+                "win_rate_pct",
+                "profit_factor",
+                "avg_win_pct",
+                "avg_loss_pct",
+                "avg_hold_hours",
+                "median_hold_hours",
+                "pnl_usdt",
+                "max_win_streak",
+                "max_loss_streak",
+            ]
+        ]
+    activity_html = activity_summary.to_html(index=False, classes="table", border=0)
+
+    def activity_table(frame):
+        if frame.empty:
+            return ""
+        view = frame.copy()
+        view["trades_per_month"] = view["trades_per_month"].map(lambda x: f"{x:.1f}")
+        view["win_rate_pct"] = view["win_rate_pct"].map(lambda x: f"{x:.2f}%")
+        view["avg_win_pct"] = view["avg_win_pct"].map(lambda x: f"{x:.2f}%")
+        view["avg_loss_pct"] = view["avg_loss_pct"].map(lambda x: f"{x:.2f}%")
+        view["median_hold_hours"] = view["median_hold_hours"].map(lambda x: f"{x:.1f}")
+        view["pnl_usdt"] = view["pnl_usdt"].map(lambda x: f"{x:,.2f}")
+        return view.to_html(index=False, classes="table", border=0)
+
+    sleeve_html = activity_table(activity["by_sleeve"])
+    symbol_html = activity_table(activity["by_symbol"])
 
     monthly_view = monthly.copy()
     monthly_view.index = monthly_view.index.strftime("%Y-%m")
@@ -531,6 +700,10 @@ all-20-perp period (2020-09 onward) and are aggregate portfolio position episode
 <div class="card">Combined Sharpe<b>{metrics['combined']['sharpe_ratio']:.2f}</b></div>
 <div class="card">Combined Max DD<b>{metrics['combined']['max_drawdown_pct']:.2f}%</b></div>
 <div class="card">Trades<b>{metrics['trades']:,}</b></div>
+<div class="card">Trades / Month<b>{metrics['activity'].get('trades_per_month', 0):.1f}</b></div>
+<div class="card">Win Rate<b>{metrics['activity'].get('win_rate_pct', 0):.1f}%</b></div>
+<div class="card">Profit Factor<b>{metrics['activity'].get('profit_factor', 0):.2f}</b></div>
+<div class="card">Median Hold<b>{metrics['activity'].get('median_hold_hours', 0):.1f}h</b></div>
 </div>
 <h2>Performance</h2>
 {metrics_html}
@@ -538,6 +711,13 @@ all-20-perp period (2020-09 onward) and are aggregate portfolio position episode
 <img src="data:image/png;base64,{equity_img}" alt="equity">
 <h2>Per-coin Prices and Trades</h2>
 <img src="data:image/png;base64,{prices_img}" alt="prices">
+<h2>Trading Activity</h2>
+{activity_html}
+<h3>By sleeve</h3>
+{sleeve_html}
+<h3>By symbol</h3>
+{symbol_html}
+{f'<img src="data:image/png;base64,{activity_img}" alt="activity">' if activity_img else ''}
 <h2>Monthly Returns</h2>
 {monthly_html}
 <h2>All Trades ({metrics['trades']:,})</h2>

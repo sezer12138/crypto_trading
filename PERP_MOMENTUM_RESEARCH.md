@@ -489,12 +489,51 @@ The regenerated report uses the 20-candidate, monthly, stability-constrained uni
 | **40% core / 60% dynamic satellite** | 2020-10 → 2026-12 | **15.72%** | **11.88%** | **1.29** | **-16.75%** |
 
 Report: `results/portfolio_dynamic_report.html`  
-Trades: 2,064 (93 core round trips + 1,971 aggregate satellite trades).
+Trades: 2,019 (48 core round trips + 1,971 aggregate satellite trades).
+
+Activity: 27.3 trades/month, 37.5% win rate, profit factor 1.89, median holding 24 hours.
 
 **Recommendation:** use the dynamic universe as the realistic research baseline. Do not treat
 the fixed top-10 result as a live expectation.
 
-## 12. Limitations
+## 12. Last two years (2024-12-13 → 2026-12-13)
+
+The dynamic 40% core / 60% satellite portfolio over the most recent two years:
+
+| Scope | CAGR | Vol | Sharpe | Max DD | Final Equity |
+|---|---:|---:|---:|---:|---:|
+| Core 1h BTC | 8.28% | 16.86% | 0.56 | -12.22% | 11,727 |
+| Dynamic satellite | -1.71% | 9.21% | -0.14 | -14.94% | 9,661 |
+| **Combined 40/60** | **2.44%** | **10.57%** | **0.28** | **-10.67%** | **10,495** |
+
+Trading activity:
+
+| Metric | Value |
+|---|---:|
+| Trades | 465 |
+| Trades per month | 19.4 |
+| Trades per year | 232.7 |
+| Win rate | 35.5% |
+| Profit factor | 2.26 |
+| Avg win / avg loss | +0.34% / -0.12% |
+| Median holding | 24 hours |
+| Max win streak | 9 |
+| Max loss streak | 15 |
+
+By sleeve:
+
+| Sleeve | Trades | Win rate |
+|---|---:|---:|
+| Core | 4 | 50.0% |
+| Satellite | 461 | 35.4% |
+
+The last two years are weak: the satellite lost money and the core only partially offset it.
+This is a useful reminder that the longer-history result is regime-dependent, not a steady
+return stream.
+
+Report: `results/portfolio_dynamic_2y_report.html`.
+
+## 13. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
   assumes the position can always be held and rebalanced; it does not simulate maintenance
@@ -508,7 +547,7 @@ the fixed top-10 result as a live expectation.
 - Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
 - No live perp execution layer yet; the current live code is spot long/flat.
 
-## 13. Reproduce
+## 14. Reproduce
 
 ```bash
 cd /Users/yangwenkai/code/crypto_trading-live
@@ -526,7 +565,7 @@ python scripts/backtest_perp_momentum.py \
 
 Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
 
-## 14. Next steps
+## 15. Next steps
 
 1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
 2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.
