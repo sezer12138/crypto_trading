@@ -185,7 +185,11 @@ def build_weights(
         proxy = (weights.abs() * asset_vol).sum(axis=1)
         scale = (config.portfolio_target_vol / proxy.replace(0.0, np.nan)).clip(upper=3.0)
         weights = weights.mul(scale.fillna(1.0), axis=0).fillna(0.0)
-    return weights
+
+    # gross_leverage is a hard cap even when portfolio volatility targeting wants to scale up.
+    gross = weights.abs().sum(axis=1)
+    cap = (config.gross_leverage / gross.replace(0.0, np.nan)).clip(upper=1.0)
+    return weights.mul(cap.fillna(1.0), axis=0).fillna(0.0)
 
 
 def _max_drawdown(equity: pd.Series) -> float:

@@ -27,7 +27,8 @@ Default universe: BTC, ETH, SOL, BNB, XRP, DOGE, ADA, AVAX, LINK, DOT (USDT-marg
 - Sizing:
   - per-asset volatility target (`target_vol / realized_vol`), capped by `max_asset_weight`;
   - optional portfolio volatility proxy scaling;
-  - gross leverage cap.
+  - `gross_leverage` is a hard cap on `sum(abs(weight))`, including after portfolio-vol scaling.
+    Default `1.0` means no leverage above 100% notional.
 - Costs:
   - fee + slippage on turnover (default 0.05% + 0.02% per side);
   - historical funding applied at funding timestamps, sign-aware (long pays positive funding,
@@ -91,8 +92,10 @@ validated 1h Momentum.
 
 ## 5. Limitations
 
-- No margin/liquidation model; `gross_leverage` and vol targeting can exceed 1x, but the
-  backtest assumes positions can always be held and rebalanced.
+- No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
+  assumes the position can always be held and rebalanced; it does not simulate maintenance
+  margin, liquidation, or exchange leverage tiers. The reported five-year runs use the default
+  1.0 cap and never exceed 100% gross notional.
 - Funding is applied at historical funding timestamps; no borrow, basis, or cross-margin effects.
 - Close-to-close returns, not order-book execution; no maker queue, partial fills, or slippage
   impact.

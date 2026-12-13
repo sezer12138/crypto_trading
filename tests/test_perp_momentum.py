@@ -91,3 +91,16 @@ def test_metrics_are_finite():
     result = run_perp_momentum_backtest(_prices(), {}, _config())
     for key in ("total_return_pct", "sharpe_ratio", "max_drawdown_pct", "annual_vol_pct"):
         assert np.isfinite(result.metrics[key])
+
+
+def test_portfolio_vol_target_respects_gross_cap():
+    prices = _prices()
+    config = _config(
+        gross_leverage=0.5,
+        portfolio_target_vol=0.50,
+        target_vol=0.30,
+        max_asset_weight=0.50,
+    )
+    result = run_perp_momentum_backtest(prices, {}, config)
+    gross = result.weights.abs().sum(axis=1)
+    assert gross.max() <= 0.5 + 1e-12
