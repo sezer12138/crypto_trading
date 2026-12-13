@@ -104,3 +104,16 @@ def test_portfolio_vol_target_respects_gross_cap():
     result = run_perp_momentum_backtest(prices, {}, config)
     gross = result.weights.abs().sum(axis=1)
     assert gross.max() <= 0.5 + 1e-12
+
+
+def test_metrics_for_period_matches_equity_slice():
+    from perp.momentum import metrics_for_period
+
+    result = run_perp_momentum_backtest(_prices(), {}, _config())
+    start = result.equity.index[100]
+    end = result.equity.index[-1]
+    metrics = metrics_for_period(result, start, end)
+    sliced = result.equity.loc[start:end]
+    expected = (sliced.iloc[-1] / sliced.iloc[0] - 1.0) * 100.0
+    assert metrics["total_return_pct"] == pytest.approx(expected)
+    assert metrics["bars"] == len(sliced)

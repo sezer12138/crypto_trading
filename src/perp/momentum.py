@@ -52,6 +52,10 @@ class PerpBacktestResult:
 
     equity: pd.Series
     returns: pd.Series
+    gross_returns: pd.Series
+    costs: pd.Series
+    funding_cost: pd.Series
+    turnover: pd.Series
     weights: pd.DataFrame
     metrics: Dict[str, float]
     per_year: pd.Series
@@ -199,6 +203,47 @@ def _max_drawdown(equity: pd.Series) -> float:
     return float(drawdown.min())
 
 
+def metrics_for_period(
+    result: PerpBacktestResult, start: pd.Timestamp, end: pd.Timestamp
+) -> Dict[str, float]:
+    """Compute summary metrics for a sub-period without re-running the strategy."""
+    mask = (result.equity.index >= start) & (result.equity.index <= end)
+    equity = result.equity[mask]
+    returns = result.returns[mask]
+    weights = result.weights[mask]
+    costs = result.costs[mask]
+    funding = result.funding_cost[mask]
+    if len(equity) < 2:
+        return {}
+
+    bars_per_year = _bars_per_year(equity.index)
+    rebased = equity / equity.iloc[0]
+    total_return = rebased.iloc[-1] - 1.0
+    years = max(len(equity) / bars_per_year, 1e-9) if bars_per_year else 1e-9
+    annual_return = (1.0 + total_return) ** (1.0 / years) - 1.0
+    annual_vol = returns.std() * math.sqrt(bars_per_year) if bars_per_year else 0.0
+    sharpe = (
+        returns.mean() / returns.std() * math.sqrt(bars_per_year)
+        if returns.std() > 0 and bars_per_year
+        else 0.0
+    )
+    drawdown = float((rebased / rebased.cummax() - 1.0).min())
+    gross = weights.abs().sum(axis=1)
+    return {
+        "total_return_pct": float(total_return * 100),
+        "annual_return_pct": float(annual_return * 100),
+        "annual_vol_pct": float(annual_vol * 100),
+        "sharpe_ratio": float(sharpe),
+        "max_drawdown_pct": float(drawdown * 100),
+        "avg_gross_exposure": float(gross.mean()),
+        "max_gross_exposure": float(gross.max()),
+        "pct_time_invested": float((gross > 1e-9).mean() * 100),
+        "fee_drag_pct": float(costs.sum() * 100),
+        "funding_drag_pct": float(funding.sum() * 100),
+        "bars": int(len(equity)),
+    }
+
+
 def run_perp_momentum_backtest(
     prices: Dict[str, pd.DataFrame],
     funding: Dict[str, pd.Series],
@@ -286,6 +331,10 @@ def run_perp_momentum_backtest(
     return PerpBacktestResult(
         equity=equity,
         returns=net_returns,
+        gross_returns=gross_returns,
+        costs=costs,
+        funding_cost=funding_cost,
+        turnover=turnover,
         weights=weights,
         metrics=metrics,
         per_year=per_year,

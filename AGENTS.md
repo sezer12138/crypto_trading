@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 311 tests passing (`pytest tests/ -q`).
+- Full test suite: 312 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 
 ## Commands
@@ -79,6 +79,10 @@ python run_backtest.py --coin btc --strategy momentum --interval 1m --days 30 \
 # Multi-asset long/short perp Momentum research backtest
 python scripts/backtest_perp_momentum.py --interval 4h --days 1825 --mode both \
   --threshold 0.02 --portfolio-target-vol 0.20
+
+# XS walk-forward: 3y train / 1y validation / 1y test
+python scripts/walk_forward_perp_xs.py \
+  --thresholds 0.02,0.035,0.055 --n-values 1,2,3,4
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks

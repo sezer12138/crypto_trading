@@ -90,6 +90,64 @@ The best XS result has a higher Sharpe than the 1h baseline but lower CAGR, lowe
 a short sample. It is a candidate for a **satellite/diversifier**, not a replacement for the
 validated 1h Momentum.
 
+## 5. Walk-forward: 3 years train / 1 year validation / 1 year test
+
+Windows (UTC):
+
+| Split | Start | End |
+|---|---|---|
+| Train | 2021-12-14 | 2024-12-14 |
+| Validation | 2024-12-14 | 2025-12-14 |
+| Test | 2025-12-14 | 2026-12-13 |
+
+Grid: threshold 2.0% / 3.5% / 5.5% × N = 1 / 2 / 3 / 4 per side, 4h, 20% portfolio
+vol target, 1x gross, 0.05% fee + 0.02% slippage per side. Selection uses **validation
+Sharpe only** (positive validation return, DD > -30%, time invested > 3%); test is not used
+for selection.
+
+Selected config: **threshold 2.0%, N=1** (long top 1, short bottom 1).
+
+| Split | CAGR | Sharpe | Max DD | Time invested |
+|---|---:|---:|---:|---:|
+| Train | 15.11% | 0.83 | -21.73% | 41.8% |
+| Validation | 8.48% | 0.65 | -13.97% | 34.1% |
+| Test | 17.50% | 1.16 | -9.37% | 26.4% |
+| Test, 2x fees + 2x funding | 11.75% | 0.82 | -9.95% | — |
+
+Selected config per year:
+
+| Year | Return | Sharpe | Max DD | Time invested |
+|---|---:|---:|---:|---:|
+| 2022 (bear) | -2.09% | -0.05 | -19.01% | 32.9% |
+| 2023 | +13.46% | 0.71 | -21.73% | 44.1% |
+| 2024 (bull) | +32.73% | 1.52 | -13.36% | 50.7% |
+| 2025 | +12.46% | 0.90 | -13.97% | 31.6% |
+| 2026 (chop) | +17.46% | 1.18 | -9.37% | 27.7% |
+
+### The important negative result
+
+The best validation config is **not** the best train or test config:
+
+| Split | Best config by Sharpe | Sharpe |
+|---|---|---:|
+| Train | threshold 5.5%, N=2 | 1.12 |
+| Validation | threshold 2.0%, N=1 | 0.65 |
+| Test (diagnostic only) | threshold 3.5%, N=4 | 1.94 |
+
+Threshold and N rankings flip between periods. The selected 2%/N=1 config had a positive test
+(17.5% CAGR, 1.16 Sharpe, -9.4% DD; still positive at 2x costs), but that is **one test year**
+and the parameter choice is not stable. This is evidence of regime dependence, not a validated
+edge.
+
+Reproduce:
+
+```bash
+python scripts/walk_forward_perp_xs.py \
+  --thresholds 0.02,0.035,0.055 --n-values 1,2,3,4
+```
+
+Outputs: `results/walk_forward_perp_xs_grid.csv`, `results/walk_forward_perp_xs_summary.json`.
+
 ## 5. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
