@@ -120,6 +120,9 @@ python scripts/walk_forward_short_sleeve.py
 python scripts/explore_short_sleeve_timeframes.py --interval 15m
 python scripts/explore_short_sleeve_timeframes.py --interval 5m
 
+# Daily trend-short walk-forward
+python scripts/walk_forward_short_sleeve_daily.py
+
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
 

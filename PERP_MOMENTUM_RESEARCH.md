@@ -646,6 +646,43 @@ The 5m result is only one year, is not walk-forward validated, and disappears at
 Smaller intervals therefore do **not** provide a robust short fix: 15m is negative and 5m is
 cost-fragile and likely overfit.
 
+### Daily trend short
+
+Daily bars are the only short timeframe that survived the first walk-forward attempt. The daily
+grid used 20 candidates, dynamic monthly top-10, 1d bars, short gross 25%, N=3, thresholds
+8/10/15%, ROC 10/20 days, momentum 10/20 days, trend 50/100 days, stops 10/15%, holds 30/60
+days, and BTC regime on/off.
+
+Full-sample best (in-sample, not tradeable):
+
+| Metric | Value |
+|---|---:|
+| Total return | +13.66% |
+| CAGR | 1.83% |
+| Sharpe | 0.19 |
+| Max DD | -32.01% |
+| Trades | 270 |
+| Win rate | 37.8% |
+| PF | 1.16 |
+
+Rolling 2y/6m/6m walk-forward, 7 folds, selection on validation only:
+
+| Selected OOS metric | 1x costs | 2x costs |
+|---|---:|---:|
+| Total return | **+12.72%** | **+11.65%** |
+| CAGR | 3.53% | 3.24% |
+| Vol | 12.20% | 12.21% |
+| Sharpe | **0.35** | **0.32** |
+| Max DD | -12.42% | -12.73% |
+
+Fold test contributions were uneven: +3.7%, -0.5%, -2.3%, +1.1%, +16.2%, +8.4%, -1.1%.
+The stitched OOS is driven mainly by two folds, so the result is not yet a stable standalone
+short strategy.
+
+The selected config still changes across folds (ROC 10/20, trend 50/100, regime mainly off),
+and the edge is low (Sharpe ~0.35). Daily trend short is a **research candidate for a small
+hedge**, not a replacement for the long-only strategy.
+
 ## 14. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
