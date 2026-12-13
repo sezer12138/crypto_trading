@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 322 tests passing (`pytest tests/ -q`).
+- Full test suite: 323 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 
 ## Commands
@@ -109,6 +109,9 @@ python scripts/build_portfolio_report.py
 # Dynamic monthly top-10 universe walk-forward
 python scripts/walk_forward_perp_xs_rolling.py --dynamic-universe \
   --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,LTCUSDT,TRXUSDT,BCHUSDT,ETCUSDT,XLMUSDT,ATOMUSDT,FILUSDT,NEARUSDT,UNIUSDT,AAVEUSDT
+
+# Separate short-sleeve parameter exploration
+python scripts/explore_short_sleeve.py
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
@@ -353,6 +356,7 @@ Four entry points:
 - `tests/test_perp_walk_forward.py` — rolling fold generation and summary math.
 - `tests/test_core_satellite_blend.py` — core/satellite blend math and allocation search.
 - `tests/test_perp_universe.py` — monthly volume ranking, listing exclusion, and mask application.
+- `tests/test_perp_short_sleeve.py` — short entries, stop exits, and finite metrics.
 - `tests/test_live_exchange.py` — Binance/OKX signatures, candle parsing, paper fills.
 - `tests/test_live_config.py` — config validation and the live-mode safety gate.
 - `tests/test_live_risk.py` — stop, notional, daily-loss, drawdown, stale-data checks.

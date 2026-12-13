@@ -121,5 +121,5 @@ def build_dynamic_universe(
 def expand_universe_mask(mask: pd.DataFrame, index: pd.DatetimeIndex) -> pd.DataFrame:
     """Forward-fill a monthly universe mask onto an intraday strategy index."""
     expanded = mask.reindex(index, method="ffill")
-    expanded = expanded.fillna(False).infer_objects(copy=False).astype(bool)
+    expanded = expanded.astype("boolean").fillna(False).astype(bool)
     return expanded

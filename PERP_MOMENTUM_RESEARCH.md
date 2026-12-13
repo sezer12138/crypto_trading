@@ -543,7 +543,50 @@ return stream.
 Report: `results/portfolio_dynamic_2y_report.html` (includes the same Trading Activity section and
 per-coin arrow charts).
 
-## 13. Limitations
+## 13. Separate short sleeve exploration
+
+The corrected symmetric long/short sleeve still has a negative short leg. We then tested a
+separately parameterized short sleeve:
+
+- 4h bars, 20-candidate dynamic universe, monthly top-10;
+- separate short threshold, stop, max holding, and BTC regime filter;
+- short gross 25% of capital, N=3;
+- grid over thresholds 2/3.5/5.5/8%, stops 3/5/10%, holds 0/3/7/14 days.
+
+### Symmetric short grid: all variants lose
+
+| Variant | Total | CAGR | Sharpe | Max DD | Trades | Win rate | PF |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Best short without low-vol filter | -27.0% | -4.39% | -0.29 | -38.2% | 2,648 | 33.4% | 0.92 |
+| Best short with BTC bear regime | -15.5% | -2.38% | -0.31 | -23.8% | 496 | 31.5% | 0.82 |
+
+Separate stops, holding limits, and a BTC bear-regime filter do **not** make the short sleeve
+positive.
+
+### Low-volatility filter: the only positive short variant
+
+The short sleeve is positive only when it is restricted to **low-volatility** periods
+(4h realized vol <= 1%):
+
+| Portfolio | Total | CAGR | Vol | Sharpe | Max DD | Trades | Win rate | PF |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Long-only XS | +62.54% | 7.17% | 12.68% | 0.61 | -31.74% | — | — | — |
+| Low-vol short only | +7.71% | 1.06% | 1.98% | 0.54 | -2.19% | 102 | 45.1% | 2.06 |
+| **75% long / 25% short** | **+56.72%** | **6.62%** | **9.69%** | **0.71** | **-22.18%** | — | — | — |
+
+Best short config: threshold 3.5%, stop 5%, max hold 18 bars (3 days), no BTC regime filter,
+vol <= 1%, short gross 25%.
+
+Correlation between long and short sleeve: **-0.01**.
+
+The short sleeve improves the combined drawdown (-31.7% -> -22.2%) and Sharpe (0.61 -> 0.71),
+but it gives up return and only produces **102 short trades over six years**. This is a
+potential hedge, not a proven standalone short alpha.
+
+**Caveats:** close-based stops, no intrabar stop fills, no margin/liquidation, one 4h sample,
+and a low-vol filter selected on the same data. It needs a walk-forward test before any live use.
+
+## 14. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
   assumes the position can always be held and rebalanced; it does not simulate maintenance
@@ -557,7 +600,7 @@ per-coin arrow charts).
 - Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
 - No live perp execution layer yet; the current live code is spot long/flat.
 
-## 14. Reproduce
+## 15. Reproduce
 
 ```bash
 cd /Users/yangwenkai/code/crypto_trading-live
@@ -575,7 +618,7 @@ python scripts/backtest_perp_momentum.py \
 
 Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
 
-## 15. Next steps
+## 16. Next steps
 
 1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
 2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.
