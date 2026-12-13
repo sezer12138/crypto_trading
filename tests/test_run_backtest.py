@@ -487,3 +487,66 @@ def test_compare_all_coins_runs_one_comparison_per_coin(monkeypatch):
     run_backtest.main()
 
     assert calls == ["btc", "eth", "sol"]
+
+
+def test_backtest_risk_override_flags_parse(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_backtest.py",
+            "--stop-loss-pct",
+            "0.01",
+            "--min-holding-bars",
+            "2",
+            "--max-trades-per-day",
+            "1000",
+        ],
+    )
+    args = run_backtest.parse_arguments()
+    assert args.stop_loss_pct == 0.01
+    assert args.min_holding_bars == 2
+    assert args.max_trades_per_day == 1000
+
+
+def test_risk_overrides_are_forwarded_to_engine(monkeypatch):
+    captured = {}
+    dates = pd.date_range("2024-01-01", periods=24, freq="h")
+    data = pd.DataFrame(
+        {"low": [90.0] * 24, "high": [110.0] * 24, "close": [100.0] * 24},
+        index=dates,
+    )
+
+    class FakeResult:
+        metrics = {}
+
+        def save_logs(self, filepath):
+            return None
+
+    class FakeEngine:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def run_backtest(self, df, strategy, coin):
+            return FakeResult()
+
+    monkeypatch.setattr(run_backtest.pd, "read_csv", lambda *args, **kwargs: data)
+    monkeypatch.setattr(run_backtest, "create_strategy", lambda *args, **kwargs: object())
+    monkeypatch.setattr(run_backtest, "BacktestEngine", FakeEngine)
+
+    run_backtest.run_single_backtest(
+        "btc",
+        "momentum",
+        1,
+        "1h",
+        10000.0,
+        object(),
+        generate_html=False,
+        stop_loss_pct=0.01,
+        min_holding_bars=2,
+        max_trades_per_day=1000,
+    )
+
+    assert captured["stop_loss_pct"] == 0.01
+    assert captured["min_holding_bars"] == 2
+    assert captured["max_trades_per_day"] == 1000

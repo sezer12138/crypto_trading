@@ -73,4 +73,6 @@ data/benchmarks/
 
 # Live trading runtime
 config/live.yaml
+config/live_*.yaml
+!config/live.example.yaml
 data/live/

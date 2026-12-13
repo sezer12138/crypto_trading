@@ -48,6 +48,31 @@ MOMENTUM_PROFILES: Dict[Tuple[str, str], MomentumProfile] = {
         "sell_momentum_period": 12,
         "sell_threshold": 0.055,
     },
+    # Plumbing-test profiles: short horizons, not validated for profitability.
+    ("btc", "1m"): {
+        "buy_roc_period": 16,
+        "buy_momentum_period": 12,
+        "buy_threshold": 0.003,
+        "sell_roc_period": 16,
+        "sell_momentum_period": 12,
+        "sell_threshold": 0.003,
+    },
+    ("eth", "1m"): {
+        "buy_roc_period": 16,
+        "buy_momentum_period": 12,
+        "buy_threshold": 0.003,
+        "sell_roc_period": 16,
+        "sell_momentum_period": 12,
+        "sell_threshold": 0.003,
+    },
+    ("sol", "1m"): {
+        "buy_roc_period": 16,
+        "buy_momentum_period": 12,
+        "buy_threshold": 0.003,
+        "sell_roc_period": 16,
+        "sell_momentum_period": 12,
+        "sell_threshold": 0.003,
+    },
 }
 
 
@@ -77,6 +102,28 @@ MOMENTUM_OVERLAY_PROFILES: Dict[Tuple[str, str], MomentumOverlayProfile] = {
         "trend_filter_window": 1500,
         "target_vol": 0.30,
         "vol_lookback": 720,
+        "max_weight": 0.95,
+        "rebalance_band": 0.10,
+    },
+    # Plumbing-test overlay: 120 one-minute bars = 2 hours.
+    ("btc", "1m"): {
+        "trend_filter_window": 120,
+        "target_vol": 0.30,
+        "vol_lookback": 120,
+        "max_weight": 0.95,
+        "rebalance_band": 0.10,
+    },
+    ("eth", "1m"): {
+        "trend_filter_window": 120,
+        "target_vol": 0.30,
+        "vol_lookback": 120,
+        "max_weight": 0.95,
+        "rebalance_band": 0.10,
+    },
+    ("sol", "1m"): {
+        "trend_filter_window": 120,
+        "target_vol": 0.30,
+        "vol_lookback": 120,
         "max_weight": 0.95,
         "rebalance_band": 0.10,
     },

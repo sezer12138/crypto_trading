@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 304 tests passing (`pytest tests/ -q`).
+- Full test suite: 306 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 
 ## Commands
@@ -71,6 +71,10 @@ python scripts/walk_forward_momentum.py --coin btc --interval 1h \
 
 # Plain Momentum without the default trend/volatility overlays
 python run_backtest.py --coin btc --strategy momentum --plain-momentum
+
+# 1m plumbing-test backtest (short lookbacks, 1% stop, high daily cap)
+python run_backtest.py --coin btc --strategy momentum --interval 1m --days 30 \
+  --stop-loss-pct 0.01 --max-trades-per-day 1000 --no-viz
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks

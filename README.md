@@ -511,6 +511,16 @@ fast_test 使用 120 根趋势过滤、120 根波动回看、0.3% ROC 阈值；*
 它会显著增加交易频率和成本，且 **live 模式禁止 fast_test**。1m 测试建议把
 `risk.stop_loss_pct` 调小（例如 0.01），否则 5% 止损在 1m 上几乎不会触发。
 
+对应的 30 天回测：
+
+```bash
+python run_backtest.py --coin btc --strategy momentum --interval 1m --days 30 \
+  --stop-loss-pct 0.01 --max-trades-per-day 1000 --no-viz
+```
+
+`src/strategies/momentum_profiles.py` 中已加入 BTC/ETH/SOL 的 1m plumbing-test 参数
+（120 根趋势/波动窗口、0.3% ROC 阈值）。1m 回测只用于验证链路和成本影响，不代表策略有效。
+
 **已知边界：** 止损按轮询周期用最新收盘价检查，不是逐笔；市价单存在滑点；live 前应先跑
 paper 和 testnet，并从小额开始。
 

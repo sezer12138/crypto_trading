@@ -243,6 +243,25 @@ Examples:
         help="Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports",
     )
 
+    parser.add_argument(
+        "--stop-loss-pct",
+        type=float,
+        default=0.05,
+        help="Per-trade stop-loss fraction (default: 0.05)",
+    )
+    parser.add_argument(
+        "--min-holding-bars",
+        type=int,
+        default=5,
+        help="Minimum bars before a normal exit (default: 5)",
+    )
+    parser.add_argument(
+        "--max-trades-per-day",
+        type=int,
+        default=6,
+        help="Daily trade cap (default: 6); raise it for 1m plumbing tests",
+    )
+
     return parser.parse_args()
 
 
@@ -259,6 +278,9 @@ def run_single_backtest(
     strategy_profiles: Optional[str] = None,
     momentum_overlays: bool = True,
     include_benchmarks: bool = True,
+    stop_loss_pct: float = 0.05,
+    min_holding_bars: int = 5,
+    max_trades_per_day: int = 6,
 ) -> Tuple[Optional[BacktestResult], Optional[pd.DataFrame]]:
     """
     Run a single backtest
@@ -352,6 +374,9 @@ def run_single_backtest(
     # 3. Run backtest
     engine = BacktestEngine(
         initial_capital=capital,
+        stop_loss_pct=stop_loss_pct,
+        min_holding_bars=min_holding_bars,
+        max_trades_per_day=max_trades_per_day,
         drawdown_breaker_enabled=drawdown_breaker_enabled,
         loss_cooldown_enabled=loss_cooldown_enabled,
     )
@@ -409,6 +434,9 @@ def compare_strategies(
     strategy_profiles: Optional[str] = None,
     momentum_overlays: bool = True,
     include_benchmarks: bool = True,
+    stop_loss_pct: float = 0.05,
+    min_holding_bars: int = 5,
+    max_trades_per_day: int = 6,
 ) -> Dict[str, BacktestResult]:
     """
     Compare performance of multiple strategies
@@ -476,6 +504,9 @@ def compare_strategies(
             strategy_profiles=strategy_profiles,
             momentum_overlays=momentum_overlays,
             include_benchmarks=include_benchmarks,
+            stop_loss_pct=stop_loss_pct,
+            min_holding_bars=min_holding_bars,
+            max_trades_per_day=max_trades_per_day,
         )
 
         if result:
@@ -628,6 +659,9 @@ def main() -> None:
                 strategy_profiles=args.strategy_profiles,
                 momentum_overlays=momentum_overlays,
                 include_benchmarks=include_benchmarks,
+                stop_loss_pct=args.stop_loss_pct,
+                min_holding_bars=args.min_holding_bars,
+                max_trades_per_day=args.max_trades_per_day,
             )
 
             if result and not args.no_viz:
@@ -650,6 +684,9 @@ def main() -> None:
             strategy_profiles=args.strategy_profiles,
             momentum_overlays=momentum_overlays,
             include_benchmarks=include_benchmarks,
+            stop_loss_pct=args.stop_loss_pct,
+            min_holding_bars=args.min_holding_bars,
+            max_trades_per_day=args.max_trades_per_day,
         )
 
         if result and not args.no_viz:
