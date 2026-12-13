@@ -373,7 +373,37 @@ python scripts/blend_core_satellite.py \
   --satellite-2x-equity results/perp_mtf_2x_equity.csv
 ```
 
-## 10. Limitations
+## 10. Ten-year request and integrated report
+
+The requested 10-year combined backtest is **not possible with true perp data**:
+
+- BTC spot 1h is available from 2017-08 (about 9.3 years).
+- BTC/ETH perps start 2019; most alts start 2019–2020; SOL/AVAX start 2020-09.
+- A constant 10-symbol perp universe therefore starts 2020-09 (about 6.2 years).
+
+The integrated report therefore shows:
+
+| Scope | Period | CAGR | Vol | Sharpe | Max DD |
+|---|---:|---:|---:|---:|---:|
+| Core 1h BTC, max history | 2017-08 → 2026-12 | 18.58% | 17.62% | 1.05 | -17.48% |
+| Core, combined period | 2020-09 → 2026-12 | 19.28% | 18.14% | 1.06 | -17.48% |
+| Satellite, combined period | 2020-09 → 2026-12 | 17.01% | 12.66% | 1.30 | -25.70% |
+| **40% core / 60% satellite** | 2020-09 → 2026-12 | **18.38%** | **12.10%** | **1.45** | **-19.33%** |
+
+The report contains:
+
+- performance summary;
+- equity and drawdown;
+- monthly returns;
+- **all 2,516 trades** (93 core round trips + 2,423 aggregate satellite trades);
+- per-coin price curves with entry/exit markers;
+- CSV/JSON artifacts.
+
+![Portfolio equity](results/portfolio_10y_equity.png)
+
+Report: `results/portfolio_10y_report.html`.
+
+## 11. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
   assumes the position can always be held and rebalanced; it does not simulate maintenance
@@ -387,7 +417,7 @@ python scripts/blend_core_satellite.py \
 - Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
 - No live perp execution layer yet; the current live code is spot long/flat.
 
-## 11. Reproduce
+## 12. Reproduce
 
 ```bash
 cd /Users/yangwenkai/code/crypto_trading-live
@@ -405,7 +435,7 @@ python scripts/backtest_perp_momentum.py \
 
 Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
 
-## 12. Next steps
+## 13. Next steps
 
 1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
 2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.

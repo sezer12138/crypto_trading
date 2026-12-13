@@ -103,6 +103,9 @@ python scripts/blend_core_satellite.py \
   --satellite-equity results/perp_mtf_1x_equity.csv \
   --satellite-2x-equity results/perp_mtf_2x_equity.csv
 
+# Build the max-history core+satellite HTML report with trades and price curves
+python scripts/build_portfolio_report.py
+
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
 
