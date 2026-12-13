@@ -675,7 +675,7 @@ Rolling 2y/6m/6m walk-forward, 7 folds, selection on validation only:
 | Sharpe | **0.35** | **0.32** |
 | Max DD | -12.42% | -12.73% |
 
-Fold test contributions were uneven: +3.7%, -0.5%, -2.3%, +1.1%, +16.2%, +8.4%, -1.1%.
+Fold test annualized returns were uneven: +3.7%, -0.5%, -2.3%, +1.1%, +16.2%, +8.4%, -1.1%.
 The stitched OOS is driven mainly by two folds, so the result is not yet a stable standalone
 short strategy.
 
