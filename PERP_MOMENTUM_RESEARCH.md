@@ -1,0 +1,126 @@
+# Multi-Asset Long/Short Perpetual Momentum
+
+Status: research backtest, not a live strategy. The live layer remains spot-only long/flat.
+
+## 1. What was added
+
+- `src/perp/data.py` — Binance USDⓈ-M perpetual klines and historical funding rates with
+  local CSV caching.
+- `src/perp/momentum.py` — multi-asset long/short Momentum portfolio backtester with fees,
+  slippage, funding, volatility targeting, and two portfolio modes:
+  - `ts`: time-series long/short per asset;
+  - `xs`: cross-sectional long top-N / short bottom-N.
+- `scripts/backtest_perp_momentum.py` — CLI runner that fetches a 10-coin universe, runs one
+  or both modes, and saves equity, per-year returns, JSON metrics, and a PNG chart.
+- `tests/test_perp_momentum.py` — signal direction, costs/funding, cross-sectional selection,
+  and finite-metric tests.
+
+Default universe: BTC, ETH, SOL, BNB, XRP, DOGE, ADA, AVAX, LINK, DOT (USDT-margined perps).
+
+## 2. Design
+
+- Signals use closed candles only; weights are applied to the next bar return (`weights.shift(1)`).
+- Long/short Momentum:
+  - long when ROC > threshold, momentum > 0, and close > trend SMA;
+  - short when ROC < -threshold, momentum < 0, and close < trend SMA;
+  - optional hold-until-opposite behavior for time-series mode.
+- Sizing:
+  - per-asset volatility target (`target_vol / realized_vol`), capped by `max_asset_weight`;
+  - optional portfolio volatility proxy scaling;
+  - gross leverage cap.
+- Costs:
+  - fee + slippage on turnover (default 0.05% + 0.02% per side);
+  - historical funding applied at funding timestamps, sign-aware (long pays positive funding,
+    short receives it).
+- Metrics: CAGR, annualized vol, Sharpe, max drawdown, Calmar, average/max gross exposure,
+  % time invested, turnover, fee/funding drag, position changes, per-year returns.
+
+Default 4h parameters are time-equivalent to the 1h Momentum defaults:
+
+```text
+ROC 16h      -> 4 bars
+momentum 12h -> 3 bars
+trend 1500h  -> 375 bars
+vol 720h     -> 180 bars
+threshold 5.5%
+```
+
+## 3. Five-year results (Dec 2021 – Dec 2026, 4h, 10 symbols)
+
+Baseline: current 1h long-only BTC Momentum:
+
+| Metric | Value |
+|---|---:|
+| Total return | +95.72% |
+| CAGR | 14.38% |
+| Sharpe | 0.71 |
+| Max DD | -15.42% |
+| Round trips | 21 |
+
+Perp variants:
+
+| Variant | Total | CAGR | Vol | Sharpe | Max DD | Avg gross | Fee drag | Funding |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| TS, vol target 20%, threshold 2% | +62.06% | 10.14% | 14.85% | 0.68 | -20.24% | 28.5% | 6.13% | 4.83% |
+| XS, vol target 20%, threshold 5.5% | +68.05% | 10.94% | 11.68% | 0.94 | -12.51% | 3.7% | 8.78% | 2.10% |
+| XS, vol target 20%, threshold 2% | +70.16% | 11.22% | 15.68% | 0.72 | -23.61% | 11.5% | 26.05% | 5.84% |
+| TS, no portfolio vol target, threshold 5.5% | +66.80% | 10.78% | 52.80% | 0.20 | -64.12% | 96.5% | 7.69% | 17.97% |
+
+## 4. Interpretation
+
+1. **Adding symbols and shorting does not automatically beat the 1h long-only strategy.**
+   The naive time-series long/short portfolio has much higher volatility and drawdown; its
+   Sharpe is lower.
+2. **Volatility targeting is mandatory.** Without it, the 10-asset long/short portfolio ran at
+   ~53% annualized vol and -64% drawdown.
+3. **Cross-sectional mode is the more interesting direction.** The high-threshold variant has
+   the best Sharpe and drawdown, but it is invested only a small fraction of the time
+   (average gross exposure 3.7%), so returns come from a few concentrated periods. That is not
+   yet enough evidence for live trading.
+4. **Costs and funding matter.** XS low-threshold variants pay 26% fee drag and 5.8% funding
+   drag over five years; high-turnover cross-sectional rebalancing is fee-sensitive.
+5. **Shorting crypto momentum at 4h did not help risk-adjusted returns** in this sample. It
+   added volatility and funding cost without a matching return improvement.
+
+The best XS result has a higher Sharpe than the 1h baseline but lower CAGR, lower exposure, and
+a short sample. It is a candidate for a **satellite/diversifier**, not a replacement for the
+validated 1h Momentum.
+
+## 5. Limitations
+
+- No margin/liquidation model; `gross_leverage` and vol targeting can exceed 1x, but the
+  backtest assumes positions can always be held and rebalanced.
+- Funding is applied at historical funding timestamps; no borrow, basis, or cross-margin effects.
+- Close-to-close returns, not order-book execution; no maker queue, partial fills, or slippage
+  impact.
+- 10-symbol universe with 5 years of data; results are sample-specific and not walk-forward
+  validated.
+- Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
+- No live perp execution layer yet; the current live code is spot long/flat.
+
+## 6. Reproduce
+
+```bash
+cd /Users/yangwenkai/code/crypto_trading-live
+
+# 5-year, 10-symbol, 4h, both modes
+python scripts/backtest_perp_momentum.py \
+  --interval 4h --days 1825 --mode both \
+  --threshold 0.02 --portfolio-target-vol 0.20
+
+# best risk-adjusted XS variant
+python scripts/backtest_perp_momentum.py \
+  --interval 4h --days 1825 --mode xs \
+  --threshold 0.055 --portfolio-target-vol 0.20
+```
+
+Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
+
+## 7. Next steps
+
+1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
+2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.
+3. Compare a **portfolio blend**: 1h long-only Momentum core + XS perp satellite.
+4. Add maker execution assumptions and a conservative perp fill model before live.
+5. If perp live is pursued, build the execution layer separately: margin, leverage, position
+   mode, funding, liquidation buffer, and reconciliation.

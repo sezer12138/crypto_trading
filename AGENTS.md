@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 306 tests passing (`pytest tests/ -q`).
+- Full test suite: 310 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 
 ## Commands
@@ -75,6 +75,10 @@ python run_backtest.py --coin btc --strategy momentum --plain-momentum
 # 1m plumbing-test backtest (short lookbacks, 1% stop, high daily cap)
 python run_backtest.py --coin btc --strategy momentum --interval 1m --days 30 \
   --stop-loss-pct 0.01 --max-trades-per-day 1000 --no-viz
+
+# Multi-asset long/short perp Momentum research backtest
+python scripts/backtest_perp_momentum.py --interval 4h --days 1825 --mode both \
+  --threshold 0.02 --portfolio-target-vol 0.20
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
@@ -314,6 +318,7 @@ Four entry points:
 - `tests/test_trailing_stop.py` — ATR trailing-stop ratcheting, opt-in defaults, time stops.
 - `tests/test_walk_forward.py` — window contiguity, train-only selection, stitched artifacts.
 - `tests/test_benchmarks.py` — benchmark parsing, returns/drawdown, failure omission, HTML card.
+- `tests/test_perp_momentum.py` — long/short perp signal direction, costs/funding, XS selection.
 - `tests/test_live_exchange.py` — Binance/OKX signatures, candle parsing, paper fills.
 - `tests/test_live_config.py` — config validation and the live-mode safety gate.
 - `tests/test_live_risk.py` — stop, notional, daily-loss, drawdown, stale-data checks.
@@ -352,6 +357,8 @@ Four entry points:
   not the index itself. Benchmark availability depends on the external Nasdaq quote API.
 - The live layer is spot-only, one symbol per process, and checks stops at poll granularity.
   It has no WebSocket execution, exchange-side bracket orders, or portfolio layer.
+- `src/perp/` is a research backtester only. It does not model margin, liquidation, borrow, or
+  exchange order execution; there is no live perp execution path yet.
 
 ## Network Configuration (restricted regions)
 
