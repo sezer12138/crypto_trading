@@ -489,6 +489,9 @@ The regenerated report uses the 20-candidate, monthly, stability-constrained uni
 | **40% core / 60% dynamic satellite** | 2020-10 → 2026-12 | **15.72%** | **11.88%** | **1.29** | **-16.75%** |
 
 Report: `results/portfolio_dynamic_report.html`  
+The report includes a Trading Activity section (frequency, win rate, profit factor, holding time,
+per-sleeve and per-symbol breakdown) and one clear price chart per coin. Background shading is
+the satellite long/short position; arrows show entries/exits for the last 90 days.
 Trades: 2,019 (48 core round trips + 1,971 aggregate satellite trades).
 
 Activity: 27.3 trades/month, 37.5% win rate, profit factor 1.89, median holding 24 hours.
@@ -531,7 +534,8 @@ The last two years are weak: the satellite lost money and the core only partiall
 This is a useful reminder that the longer-history result is regime-dependent, not a steady
 return stream.
 
-Report: `results/portfolio_dynamic_2y_report.html`.
+Report: `results/portfolio_dynamic_2y_report.html` (includes the same Trading Activity section and
+per-coin arrow charts).
 
 ## 13. Limitations
 
