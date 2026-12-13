@@ -279,7 +279,47 @@ The top-3 month share even rises because the same few months are scaled up.
    If gross is raised above 1x, the backtest must include maintenance margin, liquidation, and
    funding on margin. The current results use 1x and no liquidation model.
 
-## 8. Limitations
+## 8. Expanding the universe and adding 1h
+
+We tested the three proposed fixes against the same rolling 2y/6m/6m harness:
+
+1. expand from 10 to 20 large/liquid USDT perps;
+2. add a 1h XS version;
+3. blend 4h and 1h ensembles.
+
+### Results
+
+| Variant | CAGR | Vol | Sharpe | Max DD | 2x-cost CAGR | 2x-cost Sharpe |
+|---|---:|---:|---:|---:|---:|---:|
+| 4h Top10, N=1/2/3 | 14.33% | 11.61% | 1.21 | -9.92% | 10.18% | 0.89 |
+| 1h Top10, N=1/2/3 | 17.09% | 11.99% | 1.38 | -17.31% | 7.26% | 0.64 |
+| 4h Top20, N=1/2/3 | 8.53% | 14.94% | 0.62 | -16.21% | 3.15% | 0.28 |
+| 4h Top20, N=3/5/7 | 7.86% | 13.81% | 0.62 | -13.64% | 2.62% | 0.26 |
+| 1h Top20, N=1/2/3 | 15.15% | 15.71% | 0.98 | -31.28% | 1.85% | 0.20 |
+| 1h Top20, N=3/5/7 | 10.93% | 14.51% | 0.79 | -29.37% | -1.92% | -0.06 |
+| **50/50 4h+1h Top10 blend** | **15.83%** | **10.63%** | **1.43** | **-10.41%** | **8.83%** | **0.85** |
+
+The 50/50 blend correlation is 0.63. It improves Sharpe and drawdown vs either timeframe
+alone, and remains positive at 2x costs. It is the best risk-adjusted variant tested.
+
+### What did not work
+
+- **Top20 expansion did not help.** More symbols diluted signal quality, increased correlation
+  and fees, and lowered risk-adjusted returns. More symbols are not automatically more
+  independent opportunities.
+- **1h alone is more return but more fragile.** 1h Top10 has a higher CAGR than 4h, but a much
+  larger drawdown and weaker 2x-cost performance. Its fee drag is 20.4% vs 7.9% for 4h.
+- **The multi-timeframe blend helps, but does not solve time concentration.** The blend's top-3
+  month share is 100.6% at 1x (HHI 0.216, effective 4.6 months) and 160.6% at 2x. It is still a
+  rare-episode strategy.
+
+### Implication
+
+The best tested portfolio is the **4h + 1h Top10 blend**, not a larger universe and not a
+higher-vol single timeframe. It still has low average gross exposure and high time concentration,
+so it remains a satellite candidate; it does not fix the capital-efficiency problem by itself.
+
+## 9. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
   assumes the position can always be held and rebalanced; it does not simulate maintenance
@@ -293,7 +333,7 @@ The top-3 month share even rises because the same few months are scaled up.
 - Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
 - No live perp execution layer yet; the current live code is spot long/flat.
 
-## 9. Reproduce
+## 10. Reproduce
 
 ```bash
 cd /Users/yangwenkai/code/crypto_trading-live
@@ -311,7 +351,7 @@ python scripts/backtest_perp_momentum.py \
 
 Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
 
-## 10. Next steps
+## 11. Next steps
 
 1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
 2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.

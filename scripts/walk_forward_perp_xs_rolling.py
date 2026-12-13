@@ -40,6 +40,10 @@ def parse_arguments(argv=None):
     parser.add_argument("--step-months", type=int, default=6)
     parser.add_argument("--thresholds", default="0.02,0.035,0.055")
     parser.add_argument("--n-values", default="1,2,3")
+    parser.add_argument("--roc-period", type=int, default=0)
+    parser.add_argument("--momentum-period", type=int, default=0)
+    parser.add_argument("--trend-window", type=int, default=0)
+    parser.add_argument("--vol-lookback", type=int, default=0)
     parser.add_argument("--portfolio-target-vol", type=float, default=0.20)
     parser.add_argument("--gross-leverage", type=float, default=1.0)
     parser.add_argument("--fee", type=float, default=0.0005)
@@ -80,15 +84,30 @@ def generate_folds(
     return folds
 
 
+def interval_defaults(interval: str) -> dict:
+    """Time-equivalent lookbacks for the supported intervals."""
+    return {
+        "1h": {"roc_period": 16, "momentum_period": 12, "trend_window": 1500, "vol_lookback": 720},
+        "2h": {"roc_period": 8, "momentum_period": 6, "trend_window": 750, "vol_lookback": 360},
+        "4h": {"roc_period": 4, "momentum_period": 3, "trend_window": 375, "vol_lookback": 180},
+        "1d": {"roc_period": 1, "momentum_period": 1, "trend_window": 63, "vol_lookback": 30},
+    }[interval]
+
+
 def build_config(
     args, threshold: float, n_side: int, cost_multiplier: float = 1.0
 ) -> PerpBacktestConfig:
+    defaults = interval_defaults(args.interval)
     return PerpBacktestConfig(
         fee_rate=args.fee * cost_multiplier,
         slippage=args.slippage * cost_multiplier,
         gross_leverage=args.gross_leverage,
         portfolio_target_vol=args.portfolio_target_vol,
         threshold=threshold,
+        roc_period=args.roc_period or defaults["roc_period"],
+        momentum_period=args.momentum_period or defaults["momentum_period"],
+        trend_window=args.trend_window or defaults["trend_window"],
+        vol_lookback=args.vol_lookback or defaults["vol_lookback"],
         mode="xs",
         n_long=n_side,
         n_short=n_side,
@@ -385,6 +404,10 @@ def main(argv=None) -> None:
 
     equity = (1.0 + ensemble_returns).cumprod() * 10_000.0
     equity.to_csv(output_prefix.with_name(output_prefix.name + "_ensemble_oos_equity.csv"))
+    stress_equity = (1.0 + stress_returns).cumprod() * 10_000.0
+    stress_equity.to_csv(
+        output_prefix.with_name(output_prefix.name + "_ensemble_oos_2x_equity.csv")
+    )
     drawdown = equity / equity.cummax() - 1.0
     fig, axes = plt.subplots(2, 1, figsize=(12, 7), sharex=True)
     axes[0].plot(equity.index, equity.values, color="#1f77b4")

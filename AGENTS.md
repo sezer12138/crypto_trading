@@ -92,6 +92,11 @@ python scripts/walk_forward_perp_xs_rolling.py \
 python scripts/analyze_perp_ensemble.py \
   --equity results/walk_forward_perp_xs_rolling_ensemble_oos_equity.csv
 
+# Blend 4h and 1h ensemble equity curves
+python scripts/combine_perp_timeframes.py \
+  --equity-a results/walk_forward_perp_xs_rolling_ensemble_oos_equity.csv \
+  --equity-b results/wf_top10_1h_ensemble_oos_equity.csv --weight-a 0.5
+
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
 
