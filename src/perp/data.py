@@ -38,7 +38,7 @@ DEFAULT_CANDIDATES = DEFAULT_UNIVERSE + [
     "AAVEUSDT",
 ]
 
-INTERVAL_MINUTES = {"1h": 60, "2h": 120, "4h": 240, "1d": 1440}
+INTERVAL_MINUTES = {"5m": 5, "15m": 15, "1h": 60, "2h": 120, "4h": 240, "1d": 1440}
 FAPI_BASE = os.environ.get("BINANCE_FAPI_BASE", "https://fapi.binance.com")
 
 

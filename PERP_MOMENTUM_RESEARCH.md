@@ -617,6 +617,35 @@ the next six months. Examples:
 **Conclusion:** the low-vol short edge does not survive walk-forward. It was a full-sample
 selection artifact. Do not add a short sleeve to the live strategy yet.
 
+### Smaller timeframes
+
+The short sleeve was also tested on 15m and 5m bars, with time-equivalent lookbacks
+(16h ROC, 12h momentum, 1500h trend, 720h volatility, 1500h BTC regime).
+
+**15m, 2 years, 10 symbols, 72 variants:** every variant was negative. Best:
+
+| Metric | Best 15m short |
+|---|---:|
+| Total return | -3.65% |
+| CAGR | -2.11% |
+| Sharpe | -0.21 |
+| Max DD | -13.36% |
+| Trades | 441 |
+| Win rate | 36.7% |
+| PF | 0.93 |
+
+**5m, 1 year, 10 symbols, limited grid:** the best regime-on/low-vol variant was slightly
+positive:
+
+| Cost | CAGR | Vol | Sharpe | Max DD | Trades | Win rate | PF |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1x | +3.14% | 8.61% | 0.40 | -8.17% | 222 | 38.7% | 1.13 |
+| 2x | **-0.37%** | 8.62% | 0.00 | -9.45% | 222 | 36.9% | 1.00 |
+
+The 5m result is only one year, is not walk-forward validated, and disappears at 2x costs.
+Smaller intervals therefore do **not** provide a robust short fix: 15m is negative and 5m is
+cost-fragile and likely overfit.
+
 ## 14. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then

@@ -116,6 +116,10 @@ python scripts/explore_short_sleeve.py
 # Rolling walk-forward search for the short sleeve
 python scripts/walk_forward_short_sleeve.py
 
+# Short-sleeve grids on smaller bars
+python scripts/explore_short_sleeve_timeframes.py --interval 15m
+python scripts/explore_short_sleeve_timeframes.py --interval 5m
+
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
 
