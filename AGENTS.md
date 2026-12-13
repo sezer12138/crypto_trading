@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 315 tests passing (`pytest tests/ -q`).
+- Full test suite: 317 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 
 ## Commands
@@ -96,6 +96,12 @@ python scripts/analyze_perp_ensemble.py \
 python scripts/combine_perp_timeframes.py \
   --equity-a results/walk_forward_perp_xs_rolling_ensemble_oos_equity.csv \
   --equity-b results/wf_top10_1h_ensemble_oos_equity.csv --weight-a 0.5
+
+# Search the 1h core / XS satellite allocation
+python scripts/blend_core_satellite.py \
+  --core-data data/historical/btc_1h_1825d.csv \
+  --satellite-equity results/perp_mtf_1x_equity.csv \
+  --satellite-2x-equity results/perp_mtf_2x_equity.csv
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
@@ -338,6 +344,7 @@ Four entry points:
 - `tests/test_perp_momentum.py` — long/short perp signal direction, costs/funding, XS selection,
   period metrics, and trade attribution.
 - `tests/test_perp_walk_forward.py` — rolling fold generation and summary math.
+- `tests/test_core_satellite_blend.py` — core/satellite blend math and allocation search.
 - `tests/test_live_exchange.py` — Binance/OKX signatures, candle parsing, paper fills.
 - `tests/test_live_config.py` — config validation and the live-mode safety gate.
 - `tests/test_live_risk.py` — stop, notional, daily-loss, drawdown, stale-data checks.

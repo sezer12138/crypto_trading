@@ -319,7 +319,61 @@ The best tested portfolio is the **4h + 1h Top10 blend**, not a larger universe 
 higher-vol single timeframe. It still has low average gross exposure and high time concentration,
 so it remains a satellite candidate; it does not fix the capital-efficiency problem by itself.
 
-## 9. Limitations
+## 9. Core + satellite allocation
+
+The integrated portfolio uses:
+
+- **Core**: 1h BTC long-only Momentum (1500h trend, 720h vol target, 5% stop).
+- **Satellite**: 50/50 blend of the 4h and 1h XS perp ensembles (20% portfolio vol target,
+  1x gross).
+
+Over the common OOS window (2024-06-16 → 2026-12-13, 911 daily observations):
+
+| Component | CAGR | Vol | Sharpe | Max DD |
+|---|---:|---:|---:|---:|
+| Core only | 13.52% | 16.85% | 0.84 | -12.22% |
+| Satellite only | 15.82% | 10.64% | 1.43 | -10.41% |
+
+Daily correlation: **0.368**.
+
+### Weight search
+
+| Satellite weight | CAGR | Vol | Sharpe | Max DD | 2x-satellite CAGR | 2x-satellite Sharpe |
+|---:|---:|---:|---:|---:|---:|---:|
+| 20% | 14.22% | 14.40% | 1.00 | -9.95% | 12.80% | 0.91 |
+| 30% | 14.52% | 13.31% | 1.09 | -8.80% | 12.40% | 0.95 |
+| 50% | 15.04% | 11.50% | 1.28 | -7.22% | 11.51% | 1.01 |
+| **60%** | **15.26%** | **10.85%** | **1.36** | **-7.09%** | **11.03%** | **1.02** |
+| 80% | 15.60% | 10.24% | 1.47 | -8.12% | 9.98% | 0.99 |
+| 85% | 15.66% | 10.24% | 1.47 | -8.47% | 9.70% | 0.96 |
+
+- Max Sharpe with 1x satellite costs: **85% satellite** (1.47).
+- Max Sharpe with 2x satellite costs: **60% satellite** (1.02).
+- Inverse-volatility risk parity is also about **60% satellite**.
+
+### Recommendation
+
+Do not use the 85% peak just because it has the highest in-sample Sharpe. It is almost entirely
+the satellite strategy and inherits its time concentration. Use **40% core / 60% satellite** as
+the balanced allocation; **50/50** is the conservative variant; **70/30 core/satellite** is the
+defensive variant from the earlier plan.
+
+The 40/60 blend still has time concentration: top-3 months account for **104.9%** of total PnL,
+HHI 0.208, effective ~4.8 months. The core reduces drawdown but does not turn the satellite into
+a steady monthly return stream.
+
+![Core + satellite blend](results/core_satellite_blend.png)
+
+Reproduce:
+
+```bash
+python scripts/blend_core_satellite.py \
+  --core-data data/historical/btc_1h_1825d.csv \
+  --satellite-equity results/perp_mtf_1x_equity.csv \
+  --satellite-2x-equity results/perp_mtf_2x_equity.csv
+```
+
+## 10. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
   assumes the position can always be held and rebalanced; it does not simulate maintenance
@@ -333,7 +387,7 @@ so it remains a satellite candidate; it does not fix the capital-efficiency prob
 - Per-year 2021 is partial (data starts 2021-12), so its return is near zero.
 - No live perp execution layer yet; the current live code is spot long/flat.
 
-## 10. Reproduce
+## 11. Reproduce
 
 ```bash
 cd /Users/yangwenkai/code/crypto_trading-live
@@ -351,7 +405,7 @@ python scripts/backtest_perp_momentum.py \
 
 Outputs: `results/perp_momentum_*_equity.csv`, `_per_year.csv`, `_equity.png`, and a JSON summary.
 
-## 11. Next steps
+## 12. Next steps
 
 1. Run the same design on 1h data and a walk-forward split; do not select on the full 5 years.
 2. Add hysteresis/cooldowns to XS to reduce turnover without losing the high-threshold edge.
