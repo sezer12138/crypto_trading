@@ -329,6 +329,8 @@ def main(argv=None) -> None:
     core_trades = core_round_trips(core_result.trades)
     core_trades["entry_price"] = core_trades["entry_price"].astype(float)
     core_trades["exit_price"] = core_trades["exit_price"].astype(float)
+    # Convert core trade PnL to its 40% portfolio contribution.
+    core_trades["pnl_usdt"] *= CORE_WEIGHT
 
     dummy = SimpleNamespace(
         weights=sat_weights,
