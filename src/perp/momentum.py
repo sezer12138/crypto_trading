@@ -167,8 +167,6 @@ def _cross_sectional_weights(
         if universe_mask is not None:
             long_ok[symbol] &= universe_mask[symbol]
             short_ok[symbol] &= universe_mask[symbol]
-    scores = scores.where(long_ok | short_ok).fillna(-np.inf)
-
     weights = pd.DataFrame(0.0, index=closes.index, columns=closes.columns)
     n_assets = len(closes.columns)
     n_long = min(config.n_long, n_assets // 2)
@@ -176,12 +174,16 @@ def _cross_sectional_weights(
     if n_long == 0 or (config.allow_short and n_short == 0):
         return weights
 
-    ranks = scores.rank(axis=1, ascending=False)
-    long_mask = (ranks <= n_long) & long_ok
+    # Rank only eligible names. Filling ineligible names with -inf would let them occupy
+    # the bottom ranks and silently prevent every short from being selected.
+    long_scores = scores.where(long_ok)
+    long_ranks = long_scores.rank(axis=1, ascending=False)
+    long_mask = (long_ranks <= n_long) & long_ok
     unit = config.gross_leverage / (n_long + n_short)
     weights = long_mask.astype(float) * unit
     if n_short:
-        short_ranks = scores.rank(axis=1, ascending=True)
+        short_scores = scores.where(short_ok)
+        short_ranks = short_scores.rank(axis=1, ascending=True)
         short_mask = (short_ranks <= n_short) & short_ok
         weights = weights - short_mask.astype(float) * unit
     return weights.fillna(0.0)

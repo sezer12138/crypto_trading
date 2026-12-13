@@ -131,3 +131,33 @@ def test_trade_attribution_sums_to_asset_pnl():
     stats = concentration_stats(trades)
     assert stats["trades"] == len(trades)
     assert np.isfinite(stats["top5_share_pct"])
+
+
+def test_short_selection_ignores_ineligible_names():
+    index = pd.date_range("2024-01-01", periods=500, freq="4h", tz="UTC")
+    prices = {}
+    for i in range(10):
+        close = 100.0 * np.ones(500)
+        if i == 0:
+            close = 100.0 * np.exp(np.linspace(0.0, 0.8, 500))
+        elif i == 9:
+            close = 100.0 * np.exp(np.linspace(0.0, -0.8, 500))
+        prices[f"A{i}"] = pd.DataFrame({"close": close}, index=index)
+    config = PerpBacktestConfig(
+        roc_period=4,
+        momentum_period=3,
+        threshold=0.002,
+        trend_window=50,
+        vol_lookback=30,
+        mode="xs",
+        n_long=1,
+        n_short=1,
+        target_vol=0.30,
+        max_asset_weight=0.50,
+        fee_rate=0.0,
+        slippage=0.0,
+    )
+    result = run_perp_momentum_backtest(prices, {}, config)
+
+    assert result.weights["A0"].iloc[-1] > 0
+    assert result.weights["A9"].iloc[-1] < 0

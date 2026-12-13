@@ -431,7 +431,7 @@ def main(argv=None) -> None:
     pd.DataFrame(fold_rows).to_csv(
         output_prefix.with_name(output_prefix.name + "_folds.csv"), index=False
     )
-    if args.dynamic_universe:
+    if universe_mask is not None:
         monthly_mask.to_csv(output_prefix.with_name(output_prefix.name + "_universe.csv"))
         changes = (monthly_mask.astype(int).diff().abs().sum(axis=1) / 2).dropna()
         summary["dynamic_universe"] = {

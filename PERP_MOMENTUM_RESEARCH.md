@@ -2,6 +2,12 @@
 
 Status: research backtest, not a live strategy. The live layer remains spot-only long/flat.
 
+> **Correction:** earlier XS results did not select short positions because ineligible names
+> were ranked at `-inf`, which occupied the bottom short ranks. This is fixed in
+> `src/perp/momentum.py`. Sections 11–12 and the regenerated dynamic reports below include
+> shorts. Tables in earlier sections are **legacy pre-fix results** and should not be cited as
+> current short-capable performance.
+
 ## 1. What was added
 
 - `src/perp/data.py` — Binance USDⓈ-M perpetual klines and historical funding rates with
@@ -428,13 +434,13 @@ Universe behavior over 87 monthly selections:
 
 ### Results
 
-| Variant | CAGR | Vol | Sharpe | Max DD | 2x-cost CAGR | 2x-cost Sharpe |
+| Variant (short-capable, corrected) | CAGR | Vol | Sharpe | Max DD | 2x-cost CAGR | 2x-cost Sharpe |
 |---|---:|---:|---:|---:|---:|---:|
-| Dynamic 4h ensemble | 8.32% | 11.19% | 0.77 | -9.02% | 4.68% | 0.46 |
-| Dynamic 1h ensemble | 16.03% | 11.26% | 1.38 | -17.05% | 7.34% | 0.69 |
-| Dynamic 4h+1h blend | 12.23% | 10.16% | 1.19 | -8.40% | 6.12% | 0.64 |
-| Dynamic 40% core / 60% satellite | 13.06% | 10.88% | 1.18 | -7.18% | 9.33% | 0.88 |
-| Fixed top-10 4h+1h blend (reference) | 15.83% | 10.63% | 1.43 | -10.41% | 8.83% | 0.85 |
+| Stable dynamic 4h | 10.88% | 14.36% | 0.79 | -15.08% | 4.53% | 0.38 |
+| Stable dynamic 1h | 12.09% | 14.51% | 0.86 | -20.03% | -3.68% | -0.19 |
+| Stable dynamic 4h+1h | 11.53% | 12.81% | 0.92 | -12.27% | 0.40% | 0.09 |
+| Stable dynamic 40/60 | 12.87% | 11.43% | 1.12 | -7.85% | 5.98% | 0.57 |
+| Fixed top-10 4h+1h (upper bound) | 16.71% | 12.80% | 1.27 | -12.70% | 5.10% | 0.45 |
 
 ### Interpretation
 
@@ -466,13 +472,13 @@ Over the 60 monthly selections in the 5-year dynamic walk-forward:
 
 The buffer cuts turnover roughly in half, but it does not improve returns:
 
-| Variant | CAGR | Sharpe | Max DD | 2x-cost CAGR | 2x-cost Sharpe |
+| Variant (corrected) | CAGR | Sharpe | Max DD | 2x-cost CAGR | 2x-cost Sharpe |
 |---|---:|---:|---:|---:|---:|
-| Stable dynamic 4h | 6.73% | 0.66 | -9.63% | 3.36% | 0.36 |
-| Stable dynamic 1h | 14.99% | 1.36 | -15.04% | 6.73% | 0.66 |
-| Stable dynamic 4h+1h | 10.90% | 1.10 | -9.82% | 5.14% | 0.56 |
-| Stable dynamic 40/60 | 12.24% | 1.13 | -6.87% | 8.71% | 0.83 |
-| Fixed top-10 4h+1h (upper bound) | 15.83% | 1.43 | -10.41% | 8.83% | 0.85 |
+| Stable dynamic 4h | 10.88% | 0.79 | -15.08% | 4.53% | 0.38 |
+| Stable dynamic 1h | 12.09% | 0.86 | -20.03% | -3.68% | -0.19 |
+| Stable dynamic 4h+1h | 11.53% | 0.92 | -12.27% | 0.40% | 0.09 |
+| Stable dynamic 40/60 | 12.87% | 1.12 | -7.85% | 5.98% | 0.57 |
+| Fixed top-10 4h+1h (upper bound) | 16.71% | 1.27 | -12.70% | 5.10% | 0.45 |
 
 Stability reduces turnover but also removes some of the return. The dynamic universe remains below
 the hindsight fixed top-10, which is expected: the fixed basket is the optimistic upper bound.
@@ -485,16 +491,16 @@ The regenerated report uses the 20-candidate, monthly, stability-constrained uni
 |---|---:|---:|---:|---:|---:|
 | Core 1h BTC, max history | 2017-08 → 2026-12 | 18.58% | 17.62% | 1.05 | -17.48% |
 | Core, combined period | 2020-10 → 2026-12 | 19.49% | 18.23% | 1.07 | -17.48% |
-| Dynamic satellite | 2020-10 → 2026-12 | 12.58% | 11.73% | 1.07 | -24.37% |
-| **40% core / 60% dynamic satellite** | 2020-10 → 2026-12 | **15.72%** | **11.88%** | **1.29** | **-16.75%** |
+| Dynamic satellite | 2020-10 → 2026-12 | 5.23% | 13.67% | 0.44 | -33.04% |
+| **40% core / 60% dynamic satellite** | 2020-10 → 2026-12 | **11.23%** | **12.30%** | **0.93** | **-17.17%** |
 
 Report: `results/portfolio_dynamic_report.html`  
 The report includes a Trading Activity section (frequency, win rate, profit factor, holding time,
 per-sleeve and per-symbol breakdown) and one clear price chart per coin. Background shading is
 the satellite long/short position; arrows show entries/exits for the last 90 days.
-Trades: 2,019 (48 core round trips + 1,971 aggregate satellite trades).
+Trades: 4,092 (48 core round trips + 4,044 aggregate satellite trades).
 
-Activity: 27.3 trades/month, 37.5% win rate, profit factor 1.89, median holding 24 hours.
+Activity: 55.4 trades/month, 38.9% win rate, profit factor 1.40, median holding 24 hours.
 
 **Recommendation:** use the dynamic universe as the realistic research baseline. Do not treat
 the fixed top-10 result as a live expectation.
@@ -506,29 +512,29 @@ The dynamic 40% core / 60% satellite portfolio over the most recent two years:
 | Scope | CAGR | Vol | Sharpe | Max DD | Final Equity |
 |---|---:|---:|---:|---:|---:|
 | Core 1h BTC | 8.28% | 16.86% | 0.56 | -12.22% | 11,727 |
-| Dynamic satellite | -1.71% | 9.21% | -0.14 | -14.94% | 9,661 |
-| **Combined 40/60** | **2.44%** | **10.57%** | **0.28** | **-10.67%** | **10,495** |
+| Dynamic satellite | -5.84% | 12.66% | -0.41 | -25.23% | 8,864 |
+| **Combined 40/60** | **-0.02%** | **11.31%** | **0.05** | **-13.55%** | **9,995** |
 
 Trading activity:
 
 | Metric | Value |
 |---|---:|
-| Trades | 465 |
-| Trades per month | 19.4 |
-| Trades per year | 232.7 |
-| Win rate | 35.5% |
-| Profit factor | 2.26 |
-| Avg win / avg loss | +0.34% / -0.12% |
+| Trades | 1,226 |
+| Trades per month | 51.1 |
+| Trades per year | 613.5 |
+| Win rate | 39.7% |
+| Profit factor | 1.43 |
+| Avg win / avg loss | +0.18% / -0.09% |
 | Median holding | 24 hours |
 | Max win streak | 9 |
-| Max loss streak | 15 |
+| Max loss streak | 16 |
 
 By sleeve:
 
 | Sleeve | Trades | Win rate |
 |---|---:|---:|
 | Core | 4 | 50.0% |
-| Satellite | 461 | 35.4% |
+| Satellite | 1,222 | 39.7% |
 
 The last two years are weak: the satellite lost money and the core only partially offset it.
 This is a useful reminder that the longer-history result is regime-dependent, not a steady
