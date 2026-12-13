@@ -237,7 +237,11 @@ def run_perp_momentum_backtest(
     total_return = equity.iloc[-1] / config.initial_capital - 1.0
     annual_return = (1.0 + total_return) ** (1.0 / years) - 1.0
     annual_vol = net_returns.std() * math.sqrt(bars_per_year) if bars_per_year else 0.0
-    sharpe = annual_return / annual_vol if annual_vol > 0 else 0.0
+    sharpe = (
+        net_returns.mean() / net_returns.std() * math.sqrt(bars_per_year)
+        if net_returns.std() > 0 and bars_per_year
+        else 0.0
+    )
     drawdown = _max_drawdown(equity)
     calmar = annual_return / abs(drawdown) if drawdown < 0 else 0.0
     buy_hold = (

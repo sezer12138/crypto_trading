@@ -59,12 +59,15 @@ Baseline: current 1h long-only BTC Momentum:
 
 Perp variants:
 
-| Variant | Total | CAGR | Vol | Sharpe | Max DD | Avg gross | Fee drag | Funding |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| TS, vol target 20%, threshold 2% | +62.06% | 10.14% | 14.85% | 0.68 | -20.24% | 28.5% | 6.13% | 4.83% |
-| XS, vol target 20%, threshold 5.5% | +68.05% | 10.94% | 11.68% | 0.94 | -12.51% | 3.7% | 8.78% | 2.10% |
-| XS, vol target 20%, threshold 2% | +70.16% | 11.22% | 15.68% | 0.72 | -23.61% | 11.5% | 26.05% | 5.84% |
-| TS, no portfolio vol target, threshold 5.5% | +66.80% | 10.78% | 52.80% | 0.20 | -64.12% | 96.5% | 7.69% | 17.97% |
+| Variant | Total | CAGR | Vol | Sharpe | Max DD | Avg/max gross | Time invested | Fee drag | Funding |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| TS, vol target 20%, threshold 2% | +62.06% | 10.14% | 14.85% | 0.72 | -20.24% | 28.5% / 58.2% | 96.6% | 6.13% | 4.83% |
+| XS, vol target 20%, threshold 5.5% | +68.05% | 10.94% | 11.68% | **0.95** | **-12.51%** | 3.7% / 51.8% | 15.0% | 8.78% | 2.10% |
+| XS, vol target 20%, threshold 2% | +70.16% | 11.22% | 15.68% | 0.76 | -23.61% | 11.5% / 65.5% | 41.4% | 26.05% | 5.84% |
+| TS, no portfolio vol target, threshold 5.5% | +66.80% | 10.78% | 52.80% | 0.46 | -64.12% | 96.5% / 100% | 99.7% | 7.69% | 17.97% |
+
+Sharpe is the standard annualized mean/std ratio of net returns. "Time invested" is the share of
+bars with non-zero gross exposure.
 
 ## 4. Interpretation
 
