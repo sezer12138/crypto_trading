@@ -113,6 +113,9 @@ python scripts/walk_forward_perp_xs_rolling.py --dynamic-universe \
 # Separate short-sleeve parameter exploration
 python scripts/explore_short_sleeve.py
 
+# Rolling walk-forward search for the short sleeve
+python scripts/walk_forward_short_sleeve.py
+
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
 

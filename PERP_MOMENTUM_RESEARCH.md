@@ -586,6 +586,37 @@ potential hedge, not a proven standalone short alpha.
 **Caveats:** close-based stops, no intrabar stop fills, no margin/liquidation, one 4h sample,
 and a low-vol filter selected on the same data. It needs a walk-forward test before any live use.
 
+### Walk-forward test of the short sleeve
+
+The low-vol short result was selected on the full sample, so it was rerun with a rolling
+2-year train / 6-month validation / 6-month test protocol. The grid searched thresholds
+2/3.5/5.5/8%, stops 3/5/10%, holds 0/3/7 days, regime on/off, and no/low-vol filters.
+Selection used validation Sharpe with at least 5 validation trades; test data was not used.
+
+The seven selected folds produced **negative stitched OOS**:
+
+| Selected OOS metric | Value |
+|---|---:|
+| Total return | **-8.15%** |
+| CAGR | **-2.43%** |
+| Vol | 6.30% |
+| Sharpe | **-0.36** |
+| Max DD | -14.95% |
+| Bars | 7,567 (4h) |
+
+The selected config changed every fold, and several validation winners failed immediately in
+the next six months. Examples:
+
+| Fold | Selected | Validation Sharpe | Test CAGR | Test Sharpe |
+|---:|---|---:|---:|---:|
+| 0 | low-vol, th3.5%, stop3% | 1.12 | +2.29% | 1.05 |
+| 1 | no filter, th5.5%, stop3% | 1.24 | -12.32% | -2.01 |
+| 4 | no filter, th2%, stop10%, hold18 | 0.48 | -9.73% | -1.00 |
+| 6 | low-vol+regime, th2%, stop5%, hold18 | 2.69 | -1.46% | -0.77 |
+
+**Conclusion:** the low-vol short edge does not survive walk-forward. It was a full-sample
+selection artifact. Do not add a short sleeve to the live strategy yet.
+
 ## 14. Limitations
 
 - No margin/liquidation model. `gross_leverage` can be set above 1x, but the backtest then
