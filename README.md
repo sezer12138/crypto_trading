@@ -2,6 +2,25 @@
 
 中高频加密货币交易策略回测系统，支持 BTC/ETH/SOL 的历史数据获取、策略回测和收益可视化。
 
+## 🆕 中高频事件策略（Carry-Anchored Event Strategy，2026-12 研究）
+
+针对原 1h/4h Momentum 组合“太慢、近期夏普偏低”的问题，新增了一套研究策略：
+
+> **70% BTC+ETH 现货-永续资金费率对冲（delta-neutral carry） + 30% Walk-Forward VWAP 超跌事件集成**
+
+- 样本外（2022-04-16 → 2026-10-16，扣费/资金费率）：日频夏普 **2.61**、年化 **13.4%**、最大回撤 **-2.9%**；近两年夏普 **2.85**、年化 **18.1%**；2 倍成本压力测试夏普 **2.24**。
+- 事件腿：约 2.9 笔/日、89 笔/月、中位持仓 4 小时；20 个永续合约，只做多；BTC 100 日 EMA 趋势过滤，验证集只用于选参。
+- 纯中高频 taker alpha（订单流 / 反转 / lead-lag / 配对 / 日内季节性）在 7bp/边成本下均未达到夏普 2.0，详细失败结论见研究文档。
+
+完整报告与文档：
+
+- 交互式报告：[results/hf_strategy_report.html](results/hf_strategy_report.html)
+- 研究文档：[HF_STRATEGY_RESEARCH.md](HF_STRATEGY_RESEARCH.md)
+- 运行策略：`python scripts/hf_event_carry.py`
+- 生成报告：`python scripts/build_hf_report.py`
+
+> 这是研究回测，不是实盘建议；carry 腿涉及现货+永续对冲、保证金和基差风险，事件腿是危机反弹型策略、收益时间集中。实盘前必须先 paper/testnet 验证。
+
 ## 📁 项目结构
 
 ```

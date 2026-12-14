@@ -21,8 +21,11 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 320 tests passing (`pytest tests/ -q`).
+- Full test suite: 335 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
+- Medium/high-frequency research lives in `src/hf/`; the current candidate is a 70% BTC+ETH
+  delta-neutral carry + 30% walk-forward VWAP-dip event ensemble (report:
+  `results/hf_strategy_report.html`, design: `HF_STRATEGY_RESEARCH.md`).
 
 ## Commands
 
@@ -97,6 +100,19 @@ python scripts/blend_core_satellite.py \
 
 # Build the max-history core+satellite HTML report
 python scripts/build_portfolio_report.py
+
+# Medium/high-frequency research: cache enriched perp/spot klines, run the carry-anchored event strategy,
+# and build its interactive report
+python scripts/fetch_hf_data.py --preset perp-1h-10y --preset perp-4h-10y --preset perp-15m-2y \
+  --preset perp-5m-2y --preset perp-1m-2y --preset spot-1h-10y --preset spot-15m-2y
+python scripts/hf_event_carry.py
+python scripts/build_hf_report.py
+
+# Rejected-stream research scripts (order-flow, carry, lead-lag, reversal)
+python scripts/hf_orderflow.py --intervals 1h,15m,5m,4h
+python scripts/hf_carry.py --mode all --output-prefix hf_carry --results-dir results
+python scripts/hf_leadlag.py --family leadlag
+python scripts/hf_reversal.py --section all
 
 # Skip the QQQ/SPY/Dow Jones benchmark table in HTML reports
 python run_backtest.py --coin btc --strategy momentum --no-benchmarks
@@ -284,6 +300,23 @@ Four entry points:
   `min_round_trips` per train sub-fold are invalid, not ranked as safe cash positions.
 - Do not auto-edit `src/strategies/momentum_profiles.py`; promotion is a manual decision.
 
+### HF Research Layer (`src/hf/`)
+
+- `data.py` — enriched Binance spot/perp kline cache (OHLCV + quote volume + trades +
+  taker-buy volume) and funding alignment. `scripts/fetch_hf_data.py` refreshes it.
+- `backtest.py` — causal close-to-close portfolio backtester with fees, slippage, funding,
+  turnover and period metrics; the shared execution semantics for all HF streams.
+- `signals.py` — ranked/buffered/z-score weights, causal rebalance helpers, rolling beta hedge.
+- `portfolio.py` — sleeve blending and daily return metrics.
+- `carry.py` — funding/basis/carry research (delta-neutral pair carry, XS funding, basis MR).
+  Static BTC+ETH delta-neutral carry is the high-Sharpe anchor (full-period Sharpe ~4.0).
+- `event_carry.py` — final strategy: VWAP-dip event ensemble (walk-forward top-8 parameter
+  selection, BTC 100d EMA regime filter) plus the delta-neutral carry sleeve and blending.
+- `orderflow.py`, `leadlag.py`, `reversal.py` — research streams; no standalone candidate
+  survived net OOS tests (see `HF_STRATEGY_RESEARCH.md` and `results/hf_*_summary.md`).
+- `scripts/hf_event_carry.py` is the main runner; `scripts/build_hf_report.py` builds the
+  self-contained interactive report.
+
 ### Live Layer (`src/live/`)
 
 - `src/live/` is a separate spot-only execution layer; it does not modify the backtester.
@@ -341,6 +374,10 @@ Four entry points:
 - `tests/test_perp_walk_forward.py` — rolling fold generation and summary math.
 - `tests/test_core_satellite_blend.py` — core/satellite blend math and allocation search.
 - `tests/test_perp_universe.py` — monthly volume ranking, listing exclusion, and mask application.
+- `tests/test_hf_core.py` — HF data/funding alignment, causal backtest costs, ranked/buffered
+  weights, beta hedge and sleeve blending.
+- `tests/test_hf_event_carry.py` — VWAP-dip event weights, trend mask causality, walk-forward
+  folds and carry/event blend validation.
 - `tests/test_live_exchange.py` — Binance/OKX signatures, candle parsing, paper fills.
 - `tests/test_live_config.py` — config validation and the live-mode safety gate.
 - `tests/test_live_risk.py` — stop, notional, daily-loss, drawdown, stale-data checks.
@@ -381,6 +418,10 @@ Four entry points:
   It has no WebSocket execution, exchange-side bracket orders, or portfolio layer.
 - `src/perp/` is a long-only research backtester. It does not model margin, liquidation,
   borrow, or exchange order execution; there is no perp live execution path yet.
+- `src/hf/` is research-only. The carry-anchored event strategy has no live execution path;
+  its event sleeve is a long-only crash-rebound strategy with time-concentrated PnL, and the
+  carry sleeve's margin/liquidation and basis tails are not fully modelled. See
+  `HF_STRATEGY_RESEARCH.md` before considering deployment.
 
 ## Network Configuration (restricted regions)
 
