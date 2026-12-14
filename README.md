@@ -21,6 +21,31 @@
 
 > 这是研究回测，不是实盘建议；carry 腿涉及现货+永续对冲、保证金和基差风险，事件腿是危机反弹型策略、收益时间集中。实盘前必须先 paper/testnet 验证。
 
+### 🧪 Binance Testnet 执行层（2026-12）
+
+组合策略已集成到 **Binance Spot Testnet + Binance USDⓈ-M Futures Testnet**（两个账户、两套 API Key）：
+
+- **70% carry**：现货测试网买入 BTC/ETH，同时在永续测试网做空等额 BTC/ETH；首次运行建仓，之后按月或权益偏离再平衡。
+- **30% 事件腿**：每个 1h 收盘，用测试网历史数据按最近 6 个月验证集夏普选出 Top-8 参数，检测 VWAP 超跌并持有 4/12/24h；20 个永续，只做多。
+- **净额管理**：carry 空头与事件多头在同一个单向（One-way）永续账户内按净头寸调仓；状态里两腿仍分开记录。
+- **风控**：保证金上限、日亏损/最大回撤熔断、KILL 文件、最小下单金额、确定性 clientOrderId 防重复、`--flatten-testnet` 一键平仓。
+
+快速使用（完整步骤和资金分配见 runbook）：
+
+```bash
+cp config/hf_testnet.example.yaml config/hf_testnet.yaml
+cp .env.example .env                  # 填入两套 testnet key（.env 已 gitignore）
+# 或 export BINANCE_SPOT_API_KEY/SECRET 与 BINANCE_FUTURES_API_KEY/SECRET
+
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --check
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --once
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --account
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --flatten-testnet --reset-state
+```
+
+详细操作手册：[HF_TESTNET_RUNBOOK.md](HF_TESTNET_RUNBOOK.md)。注意：这是 testnet 管道与执行层验证，不是实盘；测试网价格、成交、资金费率和流动性均与主网不同，测试网结果不能当作实盘收益预期。
+
 ## 📁 项目结构
 
 ```

@@ -176,6 +176,11 @@ class BinanceClient(ExchangeClient):
             for item in payload.get("balances", [])
         }
 
+    def get_ticker_price(self, symbol: str) -> float:
+        """Return the latest public spot price for a symbol."""
+        payload = self._public_get("/api/v3/ticker/price", {"symbol": symbol.upper()})
+        return float(payload["price"])
+
     def place_market_order(self, request: OrderRequest) -> OrderResult:
         """Place a market order using base-asset quantity."""
         params = {

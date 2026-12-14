@@ -117,7 +117,7 @@ with the event sleeve (about 0.0).
   This avoids buying into prolonged bear trends; without it 2022 OOS drawdown was
   -29% and 12m-train OOS Sharpe 1.35, with it -12% and 1.86.
 - Walk-forward ensemble: on every rolling 12-month train / 6-month validation /
-  6-month test fold (step 6 months, starting 2020-10-16), rank the 36 configurations
+  6-month test fold (step 6 months, starting 2020-10-16), rank the 48 configurations
   by validation Sharpe only, take the **top 8**, equal-weight them, and run them on the
   test window. The stitched OOS starts 2022-04-16. Entry is at the event bar close;
   a 1-bar entry delay variant is reported as stress.
@@ -334,6 +334,12 @@ Artifacts:
 
 ## 8. Suggested next steps
 
+0. **Testnet execution layer**: the combined strategy is now wired to Binance Spot
+   Testnet + USDⓈ-M Futures Testnet (`scripts/run_hf_testnet.py`; see
+   `HF_TESTNET_RUNBOOK.md`). The runner recomputes the top-8 on testnet klines, executes
+   carry + event netting, and includes margin/drawdown/kill-switch controls. It is
+   testnet plumbing, not live-ready; the backtest numbers above remain the research
+   reference, not a testnet PnL expectation.
 1. **Paper/testnet the event sleeve first** (30% allocation): 1h polling, entry at bar
    close, 4/12/24h holds, BTC EMA regime filter, top-8 configs; monitor live slippage
    and event fill quality versus the 7 bps assumption.

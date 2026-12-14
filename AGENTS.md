@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 335 tests passing (`pytest tests/ -q`).
+- Full test suite: 424 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 - Medium/high-frequency research lives in `src/hf/`; the current candidate is a 70% BTC+ETH
   delta-neutral carry + 30% walk-forward VWAP-dip event ensemble (report:
@@ -121,6 +121,15 @@ python run_backtest.py --coin btc --strategy momentum --no-benchmarks
 cp config/live.example.yaml config/live.yaml
 python scripts/run_live_momentum.py --config config/live.yaml --once
 python scripts/run_live_momentum.py --config config/live.yaml --mode testnet
+
+# HF combined strategy on Binance testnet (spot + USDⓈ-M futures; needs two testnet keys)
+cp config/hf_testnet.example.yaml config/hf_testnet.yaml
+# export BINANCE_SPOT_API_KEY/SECRET and BINANCE_FUTURES_API_KEY/SECRET first
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --check
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --once
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --account
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --flatten-testnet --reset-state
 
 # Real-time data
 python src/main.py                     # REST polling
@@ -334,6 +343,34 @@ Four entry points:
   variables only.
 - Design and rollout plan: `LIVE_TRADING_DESIGN.md`.
 
+### HF Testnet Execution Layer (`src/hf/live/`)
+
+- Separate from the spot Momentum runner. It executes the carry-anchored event strategy on
+  **Binance Spot Testnet + Binance USDⓈ-M Futures Testnet** (two separate accounts and API keys).
+  `scripts/run_hf_testnet.py` is the entry point; `HF_TESTNET_RUNBOOK.md` is the operator guide.
+- `config.py` — `HFLiveConfig` / `HFRiskConfig`; `config/hf_testnet.example.yaml` is the template
+  (copy to gitignored `config/hf_testnet.yaml`). Defaults: 70/30, carry gross 1.6667, top-8
+  event configs, BTC 100d EMA filter, 5x leverage, 20% margin fraction, 75% max margin usage.
+- `binance_futures.py` — USDⓈ-M REST adapter: paginated klines, exchange filters, mark/funding,
+  v3/v2 account with positionRisk fallback, market orders (one-way, reduce-only), order lookup,
+  position mode, leverage.
+- `data_store.py` — incremental on-disk 1h testnet kline cache (730d initial, default 20 symbols).
+- `selection.py` — causal validation-only top-K selection (last 6m validation, 48-config grid,
+  7 bps/side cost, no funding) and the live VWAP-dip entry/hold/weight state machine.
+- `engine.py` — combined account snapshot, equity-based carry/event sizing, monthly carry
+  rebalance, hourly event entries with held base quantities, missed-bar replay, net futures
+  reconciliation (carry short + event long in one one-way position), spot/futures market orders
+  with deterministic client order IDs, fail-closed order lookup, margin / daily-loss /
+  drawdown / kill-switch checks, flatten-with-verification and halt retry.
+- `state.py` — durable state (selection, event entries/quantities, carry quantities, risk
+  anchors, halt and `needs_flatten`).
+- `cli.py` — `--check` (read-only plan), `--account`, `--once`, continuous run,
+  `--flatten-testnet`, `--reset-state`, `--refresh-selection`, `--trend-filter` (plumbing
+  override), single-instance lock. Live mode is gated.
+- Testnet constraints: Binance only, one-way mode only, cross margin assumed, spot/futures wallet
+  split means sizing can be scaled by available margin/spot USDT; testnet prices/funding differ
+  from production. Not live-ready.
+
 ### Visualization Layer (`src/visualization/`)
 
 - `src/benchmarks.py` — fetches SPY/QQQ/DIA daily closes from the Nasdaq public quote API,
@@ -378,6 +415,12 @@ Four entry points:
   weights, beta hedge and sleeve blending.
 - `tests/test_hf_event_carry.py` — VWAP-dip event weights, trend mask causality, walk-forward
   folds and carry/event blend validation.
+- `tests/test_hf_live.py` — combined testnet engine with fake spot/futures venues: carry/event
+  entry, hold expiry, kill switch, daily-loss halt, flatten, state, CLI check/account/gate.
+- `tests/test_hf_live_futures.py` — futures adapter signatures, kline pagination, account
+  fallbacks, order payloads, error handling (mock HTTP).
+- `tests/test_hf_live_selection.py` — kline cache/incremental update, causal selection,
+  entry/hold/cap weighting and trend filter.
 - `tests/test_live_exchange.py` — Binance/OKX signatures, candle parsing, paper fills.
 - `tests/test_live_config.py` — config validation and the live-mode safety gate.
 - `tests/test_live_risk.py` — stop, notional, daily-loss, drawdown, stale-data checks.
@@ -418,10 +461,13 @@ Four entry points:
   It has no WebSocket execution, exchange-side bracket orders, or portfolio layer.
 - `src/perp/` is a long-only research backtester. It does not model margin, liquidation,
   borrow, or exchange order execution; there is no perp live execution path yet.
-- `src/hf/` is research-only. The carry-anchored event strategy has no live execution path;
-  its event sleeve is a long-only crash-rebound strategy with time-concentrated PnL, and the
-  carry sleeve's margin/liquidation and basis tails are not fully modelled. See
-  `HF_STRATEGY_RESEARCH.md` before considering deployment.
+- `src/hf/` research is paired with a Binance **testnet** execution layer in `src/hf/live/`
+  (spot + USDⓈ-M futures); there is no production execution path or live performance evidence.
+  Testnet selection uses testnet klines, sizing is scaled by the separate spot/futures wallet
+  balances, carry/event are netted in one one-way futures account, and testnet fills/funding are
+  not production. The event sleeve is a long-only crash-rebound strategy with time-concentrated
+  PnL; carry margin/liquidation and basis tails are not fully modelled. See
+  `HF_TESTNET_RUNBOOK.md` and `HF_STRATEGY_RESEARCH.md` before considering deployment.
 
 ## Network Configuration (restricted regions)
 

@@ -40,6 +40,7 @@ class OrderRequest:
     quantity: float
     client_order_id: str
     quote_quantity: Optional[float] = None
+    reduce_only: bool = False
 
 
 @dataclass(frozen=True)

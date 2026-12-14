@@ -75,4 +75,5 @@ data/benchmarks/
 config/live.yaml
 config/live_*.yaml
 !config/live.example.yaml
+config/hf_testnet.yaml
 data/live/

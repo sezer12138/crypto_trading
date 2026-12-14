@@ -1,0 +1,346 @@
+# HF Combined Strategy — Binance Testnet Runbook
+
+This runbook describes how to run the **70% BTC+ETH delta-neutral carry + 30% VWAP-dip event
+ensemble** on Binance testnet. The strategy design and backtest evidence are in
+`HF_STRATEGY_RESEARCH.md`; the interactive report is `results/hf_strategy_report.html`.
+
+The runner is research-grade testnet plumbing, **not** a live-ready execution system. Read the
+limitations at the end before pointing it at real money.
+
+## 1. What gets traded, and where
+
+| Sleeve | Instrument | Venue | Testnet account |
+|---|---|---|---|
+| Carry (70%) | Long BTC/ETH spot + short equal BTC/ETH USDⓈ-M perp | Binance Spot + Binance USDⓈ-M Futures | **Two separate testnet wallets** |
+| Event (30%) | Long-only BTC/ETH/SOL/... perps, up to 8 walk-forward configs | Binance USDⓈ-M Futures | Same futures testnet wallet |
+
+Binance **Spot Testnet** (`testnet.binance.vision`) and **USDⓈ-M Futures Testnet**
+(`testnet.binancefuture.com`) are different accounts with different API keys and balances.
+They cannot be funded from each other by the bot. The runner reads both accounts, computes a
+combined equity, and sizes positions from that combined equity.
+
+Key mechanics:
+
+- **Carry**: one base-quantity long spot and one base-quantity short perp per symbol, so the
+  futures account is short BTC/ETH while the spot account holds the hedge. Carry is entered on
+  the first cycle and resized monthly (or when total equity moves more than `carry_rebalance_band`).
+- **Event**: at the close of each 1h bar, the runner selects the top-8 configs from the last
+  validation window, detects VWAP-dip crossings, and holds each triggered symbol for its config's
+  hold period (4/12/24h). Each config is a 1/8 sub-sleeve; active symbols share that sub-sleeve
+  equally, capped at 25% or 50%. Event base quantities are frozen while the active set is
+  unchanged; they are recomputed only when an entry expires, a new event fires, the selected
+  configs change, or a margin cap forces a trim.
+- **Netting**: carry short and event long live in the same one-way futures account. The runner
+  computes a net target per symbol each bar (e.g. BTC event long partly offsets the BTC carry
+  short), then trades the delta. The two sleeves remain separate in state and sizing.
+- **Testnet data**: event selection and signals use Binance testnet futures 1h klines (testnet
+  history starts around 2024-12-14; 730 days are cached under `data/live/hf_klines/`). Spot
+  prices come from the Spot Testnet ticker.
+
+## 2. Prerequisites and API keys
+
+You need two testnet API keys. **Never paste keys into chat, config files, or logs.**
+
+1. **Binance Spot Testnet** — https://testnet.binance.vision/
+   - Log in with GitHub, create an API key, and fund the spot testnet wallet with USDT.
+   - The runner uses `BINANCE_SPOT_API_KEY` / `BINANCE_SPOT_API_SECRET`; if those are absent it
+     falls back to the existing `BINANCE_API_KEY` / `BINANCE_API_SECRET`.
+2. **Binance USDⓈ-M Futures Testnet** — https://testnet.binancefuture.com/
+   - Register/login, create an API key with futures trading enabled, and ensure the futures
+     wallet has testnet USDT. This is a **separate account** from the Spot Testnet.
+   - The runner reads `BINANCE_FUTURES_API_KEY` / `BINANCE_FUTURES_API_SECRET`.
+   - Set the account to **One-way Mode** (the runner rejects `hedge` mode). The runner sets
+     leverage to `5x` for every traded symbol before the first cycle; cross margin is assumed.
+
+Export the keys in the shell that runs the bot:
+
+```bash
+export BINANCE_SPOT_API_KEY="..."
+export BINANCE_SPOT_API_SECRET="..."
+export BINANCE_FUTURES_API_KEY="..."
+export BINANCE_FUTURES_API_SECRET="..."
+```
+
+Optional endpoint overrides for debugging: `BINANCE_SPOT_TESTNET_BASE`,
+`BINANCE_FUTURES_TESTNET_BASE`, `BINANCE_SPOT_BASE`, `BINANCE_FUTURES_BASE`.
+
+Alternatively, put the four keys in a gitignored `.env` file (the CLI loads `.env`
+automatically; see `.env.example`) instead of exporting them in each shell. Never commit
+`.env` or paste keys into chat/logs.
+
+## 3. Fund the two testnet accounts
+
+The runner self-sizes from what is actually in the accounts; there is no `initial_capital`
+setting. For the default 70/30 allocation with `carry_gross=1.6667`:
+
+- desired carry spot leg = `0.70 × total_equity × 1.6667 / 2` ≈ **58.3% of total equity**;
+- desired carry short perp leg = the same notional ≈ 58.3% of total equity;
+- desired event budget = `0.30 × total_equity` of long perp notional.
+
+At the 20% margin assumption (`margin_fraction: 0.20`, `max_margin_usage: 0.75`), the futures
+account needs roughly `0.20 × (carry short + event notional) + buffer`:
+
+| Total equity example | Spot account USDT | Futures account USDT | Notes |
+|---:|---:|---:|---|
+| 10,000 | ~5,800 | ~4,200 | Clean starting point; carry ~5,833 notional per leg, event budget ~3,000 |
+| 20,000 | ~11,700 | ~8,300 | Scales linearly |
+
+What happens if the split is different:
+
+- Spot equity caps the carry spot leg; if the spot account cannot fund the desired carry spot
+  leg, carry is scaled down.
+- Futures margin caps both the carry short and the event budget. **Carry has priority**: it is
+  sized first from `max_margin_usage`, and the event budget is sized from the remaining margin
+  room. If futures equity is too low even for the desired carry leg, carry is scaled too.
+- Carry uses the same base quantity on both legs (rounded to the coarser of the spot and futures
+  step sizes), and a carry symbol is only traded when **both** legs clear their minimum
+  quantity and notional filters. This prevents an unhedged spot leg when the perp leg is below
+  the exchange minimum.
+- **Best practice**: start with spot testnet mostly in USDT and futures testnet mostly in USDT,
+  with no pre-existing BTC/ETH or futures positions. Pre-existing spot BTC/ETH is included in
+  carry and may be rebalanced; pre-existing futures positions are reconciled toward the target
+  or flattened first.
+- Minimum notionals on Binance Futures testnet are 50 USDT for BTCUSDT, 20 for ETHUSDT and 5
+  for most alts. With small accounts, carry symbols or event orders can be skipped; `--check`
+  shows the target sizing and notes, and cycle journal records `futures_skips`/`spot_skips`
+  counts. A total equity of at least ~5,000–10,000 USDT is recommended for meaningful testnet
+  behavior.
+
+Before the first trade, run the read-only check; it prints the required vs available capital
+and whether carry/event will be scaled:
+
+```bash
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --check
+```
+
+## 4. Configure and run
+
+```bash
+cp config/hf_testnet.example.yaml config/hf_testnet.yaml
+# Edit config/hf_testnet.yaml if you want a different allocation, leverage, risk limit, etc.
+```
+
+The example defaults are the research default: 70/30, carry gross 1.6667, `top_k=8`,
+`trend_filter=ema2400`, leverage 5x, margin fraction 0.20, max margin usage 0.75.
+
+### Read-only check (no orders, no state writes)
+
+```bash
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --check
+```
+
+The check prints:
+
+- spot/futures balances, equity, margin and positions;
+- selected event configs and validation Sharpes, current trend-filter state, active entries and
+  events triggered on the latest closed bar;
+- target carry/event sizing, target vs current positions, and any scaling warnings.
+
+The first run downloads ~24 months of 1h testnet klines for 20 symbols into
+`data/live/hf_klines/` and caches them; later runs are incremental. This first fetch can take a
+minute or two.
+
+### One cycle
+
+```bash
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --once
+```
+
+The first `--once` will:
+
+1. select the event top-8 configs (unless a fresh selection is already in state);
+2. open the carry spot buys and perp shorts;
+3. enter any events triggered on the latest closed 1h bar;
+4. write `data/live/state_hf_testnet.json` and append events to `logs/hf_testnet.jsonl`.
+
+### Continuous run
+
+```bash
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml
+```
+
+The loop polls every 30 seconds. Trading only happens when a new 1h bar is available (plus the
+first cycle). Keep it attached to a terminal or manage it with `tmux`/`nohup`.
+
+### Account and fill view
+
+```bash
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --account
+```
+
+Shows spot balances, futures equity/margin/positions, funding rate info, open orders, recent
+futures and spot fills, and state summary.
+
+## 5. State, journal, and resets
+
+- State: `data/live/state_hf_testnet.json` — last processed bar, selected configs, active event
+  entries and held event quantities, carry target quantities, risk anchors, halt flag and
+  `needs_flatten` retry flag.
+- Journal: `logs/hf_testnet.jsonl` — orders, lookup/order errors, selection, event entries,
+  cycle summaries (including skip counts), carry plans, flatten and halt records.
+- Kline cache: `data/live/hf_klines/futures_<SYMBOL>_1h.csv`.
+- Selection refresh: every `selection_refresh_days` (default 30) or with `--refresh-selection`.
+  When the selected config set changes, active event entries reset and the event book is
+  re-targeted; carry is unaffected.
+- **Single-instance lock**: trading commands (`--once`, continuous run, `--flatten-testnet`)
+  take an exclusive lock at `<state_path>.lock`. A second runner on the same state exits
+  immediately instead of placing duplicate orders. `--check` and `--account` are read-only and
+  do not take the lock.
+
+### Flatten and reset
+
+```bash
+# Close all futures positions and sell spot BTC/ETH; keep state for inspection
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --flatten-testnet
+
+# Flatten, then archive state to state_hf_testnet.json.bak after a clean flatten
+python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --flatten-testnet --reset-state
+```
+
+Stop the continuous runner before flattening (it takes the same single-instance lock).
+`--flatten-testnet` is only allowed in testnet mode. Flatten uses attempt-unique client order
+IDs, bypasses the client-order lookup, and **verifies flatness** against a fresh account
+snapshot. `--reset-state` archives the state file **only when the account is verified flat**;
+otherwise it exits non-zero and keeps the state so the next attempt has full context. If a
+position is below the exchange minimum notional or quantity it may remain as dust; inspect the
+printed remaining balances/positions and retry.
+
+### Kill switch
+
+```bash
+touch data/live/KILL
+```
+
+The next cycle flattens all futures positions and sells spot BTC/ETH, then sets `halted` and
+stops trading. Remove `data/live/KILL` and run flatten/reset before restarting. The same
+flatten-and-halt behavior applies on `daily_loss_pct`, `max_drawdown_pct`, margin-ratio
+breaches, critical order errors and order-lookup failures. If a flatten attempt fails or leaves
+positions open, the runner stays halted with `needs_flatten` and retries the flatten on each
+cycle (even while `halted`); it does not place new risk.
+
+## 6. What to watch on testnet
+
+- **Carry**: after the first cycle, expect a long spot position in BTC/ETH and an equal short
+  perp position. Check that the futures margin ratio is comfortably below the halt threshold
+  and that the spot account USDT covers the spot leg.
+- **Funding**: carry PnL comes from funding and basis; the account view prints `lastFundingRate`
+  and `nextFundingTime` for BTC/ETH. Testnet funding may differ from production.
+- **Event entries**: in the historical backtest the ensemble averaged ~2.9 entries/day (89/month)
+  across the 20 symbols. Testnet selection/signals will differ; some days may have none. Wait
+  for several 1h bars and inspect journal `event_entries` and `order` records.
+- **Regime filter**: the default event sleeve only enters when BTC closes above its 100-day EMA
+  (`trend_filter: ema2400`). On 2026-12-14 testnet BTC was below that EMA, so a default run
+  will open carry only and may show no event entries for an extended period. `--check` prints
+  `BTC trend filter ... ok=False` and a warning in this state. This is the intended research
+  behavior, not a bug.
+- **Plumbing test of the event leg**: to exercise event orders while the regime filter is off,
+  run a separate test with `--trend-filter none --refresh-selection` (or set `trend_filter: none`
+  in a copy of the config). This is **only** for testing the event execution path: without the
+  BTC EMA filter, event PnL in bear regimes is much worse (see `HF_STRATEGY_RESEARCH.md`), so
+  do not treat that run as strategy performance. Use a fresh state/journal path or flatten/reset
+  between the two modes; changing the filter automatically recomputes the top-8 selection.
+- **Netting**: on BTC/ETH an event long can partly offset the carry short; the net position is
+  what the futures account shows. The state keeps `carry_qty` and `event_entries` separate.
+- **Order hygiene**: entries use market orders and deterministic client order IDs based on the
+  bar timestamp. The runner persists event entries, held event quantities and carry sizing
+  **before** placing orders. If the process crashes after an order and before the final state
+  save, a same-bar retry reuses the existing client order ID and does not duplicate the fill; if
+  it crashes before an order is sent, the entry is already persisted. Order-lookup failures are
+  treated fail-closed: the runner does not place an order when it cannot verify whether a
+  client order already exists.
+- **Data/selection outages**: if testnet klines are stale/unavailable or event selection fails,
+  the event sleeve pauses (existing event positions are preserved, no new event risk) and the
+  carry sleeve continues using its existing sizing (or opens initially). The cycle returns
+  `data_error:*`/`stale:*`/`selection_error:*` and retries; when data returns, missed 1h bars
+  (up to 48 hours back) are replayed for event entries. `--once` exits non-zero for these
+  statuses so scripts can detect them.
+- **Skips**: orders below `min_order_notional` or exchange minimum notional are counted in the
+  cycle journal (`futures_skips`/`spot_skips`) and retried next bar if the target remains.
+  Individual skip details are not all journaled; use the counts and `--check` plan notes.
+
+## 7. Design differences from the research backtest
+
+The backtest is the reference for the strategy logic, but the testnet runner necessarily differs:
+
+1. **Selection data**: the live runner recomputes the top-8 on Binance testnet futures klines
+   (last 6 months validation, 12 months prior train/warmup) rather than the production dataset
+   used in `results/hf_event_carry_*`. Selected configs may differ.
+2. **Selection costs**: validation Sharpe uses the same 7 bps/side cost assumption, but
+   funding is not included in the selection return calculation. Live funding is settled by the
+   exchange and reflected in account equity.
+3. **Sizing**: the research assumes fixed weights on a single equity pool. The runner sizes from
+   the actual spot and futures testnet wallets, caps spot by spot equity and futures by margin
+   usage, and may scale carry/event down. It uses base-quantity delta-neutral carry (long Q spot,
+   short Q perp) and rebalances monthly, whereas the backtest uses fixed weights. Carry has
+   priority over event margin, and a carry symbol is skipped unless both legs clear exchange
+   minimums.
+4. **Event holding**: event base quantities are fixed while the active set is unchanged and are
+   recomputed when a new event fires, an entry expires, the top-8 selection changes, or margin
+   capacity forces a trim. The research backtest uses target weights each bar and does not
+   charge price-drift rebalancing turnover, so live event turnover can differ slightly.
+5. **Netting**: carry short and event long share one one-way futures position per symbol. The
+   backtest adds sleeve returns linearly; netting changes margin/PnL mechanics slightly, not
+   the target exposures.
+6. **Execution**: market orders at the next poll after the 1h close (the first cycle can enter an
+   event slightly after the bar close). The backtest fills at the bar close with 7 bps/side.
+7. **Resilience**: the runner persists entries before orders, replays missed bars for event
+   entries, and pauses the event sleeve (preserving positions) during data/selection failures
+   while carry continues. It also uses a single-instance lock and fail-closed order lookup.
+8. **Testnet market quality**: prices, fills, funding and min notionals on testnet are not
+   production. Do not infer live PnL from testnet results.
+
+## 8. Limitations and warnings
+
+- **Not live-ready.** This is a testnet integration for validating architecture, execution,
+  reconciliation and monitoring. Production execution needs at minimum a review of margin,
+  liquidation, funding, exchange outages, order rejections, latency/maker fills, and capacity.
+- **Carry risk is real**: basis spikes, funding regime changes, exchange/custody risk, margin
+  calls and liquidation are not fully modelled. The 5x leverage setting is part of the testnet
+  setup, not a recommendation for size.
+- **Event sleeve is crash-rebound**: long-only, time-concentrated (the top 10 event days drove
+  ~54% of event PnL in the backtest). It can lose several percent on a single bad day. The
+  event budget is capped and margin checks are enforced, but a gap through stops is possible
+  (the strategy has no per-event stop; it holds to expiry).
+- **Universe/selection risk**: fixed 20 symbols, no dynamic delisting handling. Testnet history
+  is shorter than the research sample (starts ~2024-12-14). 2025–2026 research data was an
+  extended environment; treat testnet results as plumbing evidence only.
+- **No OKX perp support**; Binance only. One-way mode only. Cross margin assumed.
+- **Spot and futures testnet balances are separate**: the bot cannot move funds between them;
+  scale behavior is reported by `--check`.
+- **Carry disabled (`carry_weight: 0`)**: existing spot BTC/ETH is not managed or sold but still
+  counts in total equity. Use a clean spot account (USDT only) for event-only test runs.
+- **Event hold risk**: event positions have no per-event stop; they are held to expiry even if
+  the market keeps falling. The 30% event budget and daily-loss/max-drawdown halts are the
+  main protections. A gap through the halt can still exceed the configured loss.
+
+## 9. Troubleshooting
+
+| Symptom | Likely cause / fix |
+|---|---|
+| `Missing API credentials` | Export both spot and futures testnet keys; futures testnet needs its own key |
+| `Futures account is in hedge mode` | Switch testnet futures account to One-way Mode, then retry |
+| `Another HF runner holds ...` | A runner is already trading this state file; stop it before starting a second instance |
+| `Could not set leverage ...` | The futures account rejected the configured leverage (e.g., open position with another leverage); flatten/reset or set leverage manually, then retry |
+| `-2019 Margin is insufficient` | Futures wallet underfunded or target too large; run `--check`, add USDT, or lower `max_margin_usage`/weights |
+| `-4164 Order's notional must be no smaller than ...` | Order below exchange minimum; counted as a skip in the cycle journal; larger account or fewer symbols/weights avoids it |
+| `-2010 insufficient spot balance` | Spot account USDT below the carry spot leg; fund spot or lower carry weight |
+| `-1021 Timestamp for this request is outside of the recvWindow` | Local clock skew; sync system time and retry |
+| `-1022 Signature for this request is not valid` / `-2015 Invalid API-key` | Wrong key/secret pair or key lacks futures/spot trading permission; re-check which testnet account each key belongs to |
+| `state is halted` | Inspect `logs/hf_testnet.jsonl`, then flatten and archive state (`--flatten-testnet --reset-state`); if positions remain the runner retries flatten while halted (`needs_flatten`) |
+| `no_new_bar` | Normal: the loop only trades on a new closed 1h bar |
+| `stale`, `data_error:*` | Testnet kline feed lagging/unavailable; event sleeve pauses, existing event positions are preserved, carry continues; the loop retries |
+| Slow first check/run | Initial 20-symbol, 24-month kline download; cached after the first run |
+| `selection_error:*` / Event selection fails | Testnet history shorter than needed or data gap; event sleeve pauses, carry continues, and selection retries; ensure `selection_history_days` is sufficient |
+
+## 10. File map
+
+- `scripts/run_hf_testnet.py` — entry point.
+- `src/hf/live/config.py` — config dataclasses and YAML loader.
+- `src/hf/live/binance_futures.py` — Binance USDⓈ-M futures REST adapter.
+- `src/hf/live/data_store.py` — testnet 1h kline cache and incremental updates.
+- `src/hf/live/selection.py` — top-K selection and event entry/weight logic.
+- `src/hf/live/engine.py` — combined carry + event engine, sizing, reconciliation, risk.
+- `src/hf/live/state.py` — durable state and journal helpers.
+- `src/hf/live/cli.py` — `--check`, `--account`, `--once`, run, `--flatten-testnet`.
+- `config/hf_testnet.example.yaml` — template; copy to gitignored `config/hf_testnet.yaml`.
+- `tests/test_hf_live*.py` — unit/engine tests with fake venues.
