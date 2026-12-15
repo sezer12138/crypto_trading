@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 430 tests passing (`pytest tests/ -q`).
+- Full test suite: 434 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 - Medium/high-frequency research lives in `src/hf/`; the current candidate is a 70% BTC+ETH
   delta-neutral carry + 30% walk-forward VWAP-dip event ensemble (report:
@@ -364,10 +364,12 @@ Four entry points:
   rebalance, hourly event entries with held base quantities, missed-bar replay, net futures
   reconciliation (carry short + event long in one one-way position), spot/futures market orders
   with deterministic client order IDs, fail-closed order lookup, margin / daily-loss /
-  drawdown / kill-switch checks, managed-vs-idle spot equity, flatten-with-verification and
+  drawdown / kill-switch checks, fixed idle USDT + floating managed spot equity (spot hedge PnL
+  flows into strategy equity), legacy spot-allocation migration, flatten-with-verification and
   halt retry.
-- `state.py` — durable state (selection, event entries/quantities, carry quantities, risk
-  anchors, halt and `needs_flatten`).
+- `state.py` — durable state (selection, event entries/quantities, carry quantities, spot
+  allocation `spot_idle_usdt`/`spot_cap_used`/`spot_managed_capital`, risk anchors, halt and
+  `needs_flatten`).
 - `cli.py` — `--check` (read-only plan), `--account`, `--once`, continuous run,
   `--flatten-testnet`, `--reset-state`, `--refresh-selection`, `--trend-filter` (plumbing
   override), single-instance lock. Live mode is gated.

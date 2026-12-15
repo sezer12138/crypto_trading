@@ -30,6 +30,7 @@
 - **净额管理**：carry 空头与事件多头在同一个单向（One-way）永续账户内按净头寸调仓；状态里两腿仍分开记录。
 - **风控**：保证金上限、日亏损/最大回撤熔断、KILL 文件、最小下单金额、确定性 clientOrderId 防重复、`--flatten-testnet` 一键平仓。
 - **现货/期货资金不匹配**：可用 `spot_equity_cap` 限制计入策略的现货权益，剩余现货 USDT 保持闲置；完整 70/30 约需 `spot_equity_cap ≈ 3.25 × 期货权益`。
+- **PnL 口径**：策略权益 = 浮动管理 Spot（含 Spot 腿浮盈/浮亏）+ Futures 权益；闲置 Spot USDT 固定在外。Futures 未实现 PnL 只反映永续腿，carry 的 Spot 腿反向盈亏在“Spot 浮盈”里，策略真实 PnL 看策略权益变化/当日 PnL。
 - **监控页面**：`scripts/run_hf_dashboard.py` 提供只读本地 Web 监控（持仓/Delta、账户/保证金、资金费率、实时点差与手续费、术语说明、选参、事件持仓、净值曲线、策略订单与成交历史），默认 `http://127.0.0.1:8765/`，可和 runner 同时运行。
 
 快速使用（完整步骤和资金分配见 runbook）：

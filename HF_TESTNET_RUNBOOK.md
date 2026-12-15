@@ -286,13 +286,44 @@ The testnet venue does have both **spread** and **fees**, and they are not unifo
 - **Funding** is separate from spread/fee: BTC/ETH funding is currently small and can be
   positive or negative; the futures card shows the last rate and next settlement countdown.
 
+### PnL and spot-allocation accounting
+
+The spot sleeve is partitioned with a **fixed idle USDT reserve** and a **floating managed
+spot** sleeve:
+
+- At first carry setup, the manager records `spot_idle_usdt` (idle USDT outside the strategy) and
+  `spot_managed_capital` (initial managed spot equity, e.g. 16,000 from `spot_equity_cap`).
+- `managed spot equity = spot equity - spot_idle_usdt`. It floats with BTC/ETH prices, so the
+  spot hedge leg's mark-to-market PnL enters strategy PnL.
+- `strategy equity = managed spot equity + futures equity`.
+- `account equity = full spot equity (including idle USDT) + futures equity`.
+
+Do **not** read the futures account's `unrealized PnL` as strategy PnL. For carry, it is only the
+short perpetual leg: when BTC/ETH fall, futures uPnL is positive while the spot long leg loses a
+similar amount (shown as negative `Spot 浮盈` / lower managed spot equity). Event longs are also
+in futures uPnL. The economically meaningful number is the change in strategy equity / 当日 PnL.
+
+Migration and restart:
+
+- State written before this tracking existed (`spot_idle_usdt` missing) is migrated on the first
+  snapshot by reading the first journal `cycle` (`idle_spot_usdt = spot_equity -
+  managed_spot_equity`), and the peak is rebuilt from corrected cycle history. The dashboard does
+  this read-only in memory; the continuous runner persists the new fields on its next cycle.
+- **Restart the continuous runner after pulling this change** so its risk checks, peak/drawdown
+  and new cycle records use the corrected accounting. Restart is safe: carry is not due for
+  monthly/band rebalance and the event regime is off, so no orders are expected. State is
+  preserved (no `--reset-state`).
+- Legacy cycle records are reconciled for the equity curve using the fixed idle reserve; the
+  earlier futures-only "bump" disappears. New cycles carry their own `spot_idle_usdt`.
+
 ## 5. State, journal, and resets
 
 - State: `data/live/state_hf_testnet.json` — last processed bar, selected configs, active event
   entries and held event quantities, carry target quantities, risk anchors, halt flag and
   `needs_flatten` retry flag.
 - Journal: `logs/hf_testnet.jsonl` — orders, lookup/order errors, selection, event entries,
-  cycle summaries (including skip counts), carry plans, flatten and halt records.
+  cycle summaries (including skip counts), carry plans, spot-allocation records, flatten and
+  halt records.
 - Kline cache: `data/live/hf_klines/futures_<SYMBOL>_1h.csv`.
 - Selection refresh: every `selection_refresh_days` (default 30) or with `--refresh-selection`.
   When the selected config set changes, active event entries reset and the event book is

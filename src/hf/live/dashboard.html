@@ -323,7 +323,7 @@
       <div class="glossary">
         <div class="g-item">
           <div class="g-term">策略权益（managed equity）</div>
-          <div class="g-def">真正用于策略的权益：<code>min(Spot 权益, spot_equity_cap) + Futures 权益</code>。当前约 <code>$21,000</code>。闲置的 Spot USDT 不计入策略 PnL/回撤/保证金。</div>
+          <div class="g-def">真正用于策略的权益：<code>管理 Spot 权益（浮动，含 Spot 浮盈）+ Futures 权益</code>。闲置的 Spot USDT 固定在外、不计入策略 PnL/回撤/保证金；但策略持有的 BTC/ETH 现货浮盈/浮亏会进入策略权益。</div>
         </div>
         <div class="g-item">
           <div class="g-term">账户总资产</div>
@@ -332,6 +332,10 @@
         <div class="g-item">
           <div class="g-term">Futures 权益（USDT 本位）</div>
           <div class="g-def">USDⓈ-M 期货账户的 <code>wallet + unrealized PnL</code>，约 <code>$5,0xx</code>；包含已占用保证金 + 可用余额。不是账户总资产，也不含 Spot，也不含期货钱包里的 USDC/BTC 等非 USDT 保证金资产。</div>
+        </div>
+        <div class="g-item">
+          <div class="g-term">Futures 未实现 PnL 只算空头腿</div>
+          <div class="g-def"><code>Futures 未实现 PnL</code> 只反映永续空头的浮盈/浮亏。BTC/ETH 下跌时空头赚钱（正数），但 Spot 多头腿同时亏钱（在“Spot 浮盈”里为负数），两者方向相反。carry 真实 PnL 看“当日 PnL”/策略权益变化，不能只看 Futures uPnL。</div>
         </div>
         <div class="g-item">
           <div class="g-term">Carry 空头名义（仅永续腿）</div>
@@ -575,10 +579,10 @@
       const s = d.strategy || {};
       const r = d.runner || {};
       const cards = [
-        { label: '策略权益 (managed)', value: usd(a.strategy_equity), sub: `账户总资产 ${usd(a.account_equity)} · 闲置 Spot 不计入` },
+        { label: '策略权益 (managed)', value: usd(a.strategy_equity), sub: `账户总资产 ${usd(a.account_equity)} · 含 Spot 浮动 PnL，闲置 Spot 不计入` },
         { label: '当日 PnL', value: signedUsd(r.day_pnl), sub: `${signedPct(r.day_pnl_pct)} · 起始 ${usd(r.day_start_equity)}`, cls: r.day_pnl >= 0 ? 'pos' : 'neg' },
         { label: 'Futures 权益 (USDT 本位)', value: usd(f.equity), sub: `可用 ${usd(f.available)} · 钱包 ${usd(f.wallet)}` },
-        { label: 'Futures 未实现 PnL', value: signedUsd(f.unrealized_pnl), sub: `初始保证金 ${usd(f.initial_margin)}`, cls: f.unrealized_pnl >= 0 ? 'pos' : 'neg' },
+        { label: 'Futures 未实现 PnL (仅永续腿)', value: signedUsd(f.unrealized_pnl), sub: `Spot 腿反向浮盈见 Spot 卡 · 初始保证金 ${usd(f.initial_margin)}`, cls: f.unrealized_pnl >= 0 ? 'pos' : 'neg' },
         { label: 'Futures 保证金占用', value: pct(f.margin_ratio), sub: `上限 ${pct(d.config?.max_margin_usage, 0)} · 维持 ${usd(f.maint_margin)}`, cls: f.margin_ratio > 0.85 ? 'warn' : '' },
         { label: '事件预算 (名义上限)', value: usd(s.event_budget_effective), sub: `理论 ${usd(s.event_budget_desired)} · 已用 ${usd(s.event_target_notional)}` },
         { label: 'Carry 空头名义 (仅永续腿)', value: usd(s.carry_short_notional), sub: `目标总名义 ${usd(s.target_gross_notional)} · 预计保证金 ${usd(s.expected_margin)}` },
@@ -604,6 +608,8 @@
         <div class="kv" style="margin-top: 10px">
           ${metaItem('Spot 权益', usd(spot.equity))}
           ${metaItem('计入策略 / 闲置', `${usd(spot.managed)} / <span class="muted">${usd(spot.idle)}</span>`)}
+          ${metaItem('Spot 浮盈 (carry 现货腿)', signedUsd(spot.unrealized_pnl || 0), (spot.unrealized_pnl || 0) >= 0 ? 'pos' : 'neg')}
+          ${metaItem('管理本金 / 当前管理权益', `${usd(spot.managed_capital)} / ${usd(spot.managed)}`)}
         </div>
         ${other.count ? `<div class="note">其他资产：${esc(other.summary)}</div>` : ''}
       `;

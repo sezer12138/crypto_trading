@@ -9,6 +9,7 @@ position, order, fill and state data reach the browser.
 from __future__ import annotations
 
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -189,6 +190,12 @@ def _event_summary(record: Dict[str, Any]) -> str:
             f"actual {_safe_float(record.get('carry_total')):,.2f} "
             f"qty {record.get('qty')}"
         )
+    if event == "spot_allocation":
+        return (
+            f"spot allocation ({record.get('source')}): idle {_safe_float(record.get('idle_spot_usdt')):,.2f} "
+            f"| managed {_safe_float(record.get('managed_spot_equity')):,.2f} "
+            f"| capital {_safe_float(record.get('managed_capital')):,.2f}"
+        )
     if event == "flatten":
         return (
             f"{record.get('reason')} | orders {record.get('orders', 0)} "
@@ -225,6 +232,16 @@ def summarize_journal(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
                     "spot_equity": _safe_float(record.get("spot_equity")),
                     "managed_spot_equity": _safe_float(record.get("managed_spot_equity")),
                     "idle_spot_equity": _safe_float(record.get("idle_spot_equity")),
+                    "spot_idle_usdt": (
+                        _safe_float(record.get("spot_idle_usdt"))
+                        if record.get("spot_idle_usdt") is not None
+                        else None
+                    ),
+                    "spot_managed_capital": (
+                        _safe_float(record.get("spot_managed_capital"))
+                        if record.get("spot_managed_capital") is not None
+                        else None
+                    ),
                     "futures_equity": _safe_float(record.get("futures_equity")),
                     "margin_ratio": _safe_float(record.get("margin_ratio")),
                     "event_budget": _safe_float(record.get("event_budget")),
@@ -251,6 +268,7 @@ def summarize_journal(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
             "event_entries",
             "carry_plan",
             "selection",
+            "spot_allocation",
             "halted_flatten_error",
         }:
             events.append(
@@ -269,6 +287,31 @@ def summarize_journal(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         "events": events[:200],
         "last_cycle": cycles[-1] if cycles else None,
     }
+
+
+def reconcile_cycle_equity(
+    cycles: List[Dict[str, Any]], fallback_idle_usdt: Optional[float]
+) -> None:
+    """Rebuild historical strategy equity with a fixed idle USDT reserve.
+
+    Cycles written before spot-allocation tracking existed used a fixed managed spot
+    cap, so their managed_spot_equity/total_equity hid the spot leg's PnL. Recompute
+    managed spot = spot_equity - fixed idle USDT, which restores the symmetric carry
+    mark-to-market for the equity curve. New cycles carry their own spot_idle_usdt.
+    """
+    for cycle in cycles:
+        idle_fixed = cycle.get("spot_idle_usdt")
+        if idle_fixed is None:
+            idle_fixed = fallback_idle_usdt
+        if idle_fixed is None:
+            continue
+        spot_equity = _safe_float(cycle.get("spot_equity"))
+        futures_equity = _safe_float(cycle.get("futures_equity"))
+        idle = min(spot_equity, max(0.0, _safe_float(idle_fixed)))
+        managed = max(0.0, spot_equity - idle)
+        cycle["managed_spot_equity"] = managed
+        cycle["idle_spot_equity"] = idle
+        cycle["total_equity"] = managed + futures_equity
 
 
 class DashboardService:
@@ -376,11 +419,26 @@ class DashboardService:
             "futures_fills": len(fills.get("futures", [])),
             "spot_fills": len(fills.get("spot", [])),
         }
+        reconcile_cycle_equity(journal["cycles"], state.spot_idle_usdt)
+        journal["last_cycle"] = journal["cycles"][-1] if journal["cycles"] else None
+        peak_candidates = [state.day_start_equity]
+        peak_candidates.extend(cycle["total_equity"] for cycle in journal["cycles"])
+        if snapshot is not None:
+            peak_candidates.append(snapshot.total_equity)
+        corrected_peak = max(peak_candidates) if any(peak_candidates) else None
 
         selection = [dict(item) for item in state.selection]
         active_events = self._active_events(state, now)
-        runner = self._runner_info(state, journal, now, snapshot)
+        runner = self._runner_info(
+            state, journal, now, snapshot, peak_equity_override=corrected_peak
+        )
         account = self._account_info(snapshot, account_error, open_orders)
+        if snapshot is not None:
+            capital = state.spot_managed_capital
+            account["spot"]["managed_capital"] = capital
+            account["spot"]["unrealized_pnl"] = (
+                snapshot.managed_spot_equity - float(capital) if capital is not None else None
+            )
         positions = self._positions_info(snapshot, state, details)
         strategy = self._strategy_info(
             snapshot,
@@ -429,7 +487,12 @@ class DashboardService:
 
     # ------------------------------------------------------------------ runner
     def _runner_info(
-        self, state: Any, journal: Dict[str, Any], now: datetime, snapshot: Any = None
+        self,
+        state: Any,
+        journal: Dict[str, Any],
+        now: datetime,
+        snapshot: Any = None,
+        peak_equity_override: Optional[float] = None,
     ) -> Dict[str, Any]:
         last_cycle_ts = state.last_cycle_ts
         age: Optional[float] = None
@@ -452,9 +515,14 @@ class DashboardService:
         next_bar = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
         today = now.date().isoformat()
         strategy_equity = snapshot.total_equity if snapshot is not None else 0.0
-        peak_equity = (
-            max(state.peak_equity, strategy_equity) if snapshot is not None else state.peak_equity
-        )
+        if peak_equity_override is not None:
+            peak_equity = peak_equity_override
+        else:
+            peak_equity = (
+                max(state.peak_equity, strategy_equity)
+                if snapshot is not None
+                else state.peak_equity
+            )
         day_pnl = 0.0
         day_pnl_pct = 0.0
         if snapshot is not None and state.day == today and state.day_start_equity > 0:
@@ -723,11 +791,19 @@ class DashboardService:
             return result
         futures_fills: List[Dict[str, Any]] = []
         spot_fills: List[Dict[str, Any]] = []
-        for symbol in self.config.all_symbols:
+
+        def fetch_futures(symbol: str):
             try:
-                raw = self.futures.get_recent_trades(symbol=symbol, limit=50)
+                return symbol, self.futures.get_recent_trades(symbol=symbol, limit=50), None
             except Exception as exc:  # noqa: BLE001
-                result["errors"].append(f"futures fills {symbol}: {exc}")
+                return symbol, [], str(exc)
+
+        symbols = list(self.config.all_symbols)
+        with ThreadPoolExecutor(max_workers=min(8, max(1, len(symbols)))) as pool:
+            futures_results = list(pool.map(fetch_futures, symbols))
+        for symbol, raw, error in futures_results:
+            if error is not None:
+                result["errors"].append(f"futures fills {symbol}: {error}")
                 continue
             for item in raw or []:
                 futures_fills.append(self._normalize_fill(item, venue="futures"))
@@ -878,11 +954,19 @@ class DashboardService:
             carry[symbol] = item
 
         spreads: List[Dict[str, Any]] = []
-        for symbol in self.config.event_symbols:
+
+        def fetch_event_depth(symbol: str):
             try:
-                depth = self._depth("futures", symbol)
+                return symbol, self._depth("futures", symbol), None
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"event depth {symbol}: {exc}")
+                return symbol, None, str(exc)
+
+        event_symbols = list(self.config.event_symbols)
+        with ThreadPoolExecutor(max_workers=min(8, max(1, len(event_symbols)))) as pool:
+            depth_results = list(pool.map(fetch_event_depth, event_symbols))
+        for symbol, depth, error in depth_results:
+            if error is not None or depth is None:
+                errors.append(f"event depth {symbol}: {error}")
                 continue
             spreads.append(
                 {

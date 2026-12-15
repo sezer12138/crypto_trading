@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+import json
 import logging
 import math
 from pathlib import Path
@@ -41,6 +42,68 @@ CRITICAL_ORDER_CODES = {
     -2027,  # exceeds max position
     -2010,  # insufficient spot balance (for spot orders)
 }
+
+
+def infer_spot_allocation_from_journal(path: Path) -> Optional[Dict[str, float]]:
+    """Infer the initial idle USDT and managed spot capital from the first cycle."""
+    try:
+        with Path(path).open("r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(record, dict) or record.get("event") != "cycle":
+                    continue
+                spot = record.get("spot_equity")
+                managed = record.get("managed_spot_equity")
+                idle = record.get("idle_spot_equity")
+                if spot is None:
+                    continue
+                spot_value = float(spot)
+                if idle is not None:
+                    idle_value = max(0.0, float(idle))
+                    capital = float(managed) if managed is not None else spot_value - idle_value
+                    return {"idle_spot_usdt": idle_value, "managed_capital": max(0.0, capital)}
+                if managed is not None:
+                    managed_value = max(0.0, float(managed))
+                    return {
+                        "idle_spot_usdt": max(0.0, spot_value - managed_value),
+                        "managed_capital": managed_value,
+                    }
+    except OSError:
+        return None
+    return None
+
+
+def corrected_cycle_totals_from_journal(path: Path, idle_usdt: float) -> List[float]:
+    """Reconstruct strategy equity from journal cycles using a fixed idle USDT reserve."""
+    totals: List[float] = []
+    try:
+        with Path(path).open("r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(record, dict) or record.get("event") != "cycle":
+                    continue
+                spot = record.get("spot_equity")
+                futures = record.get("futures_equity")
+                if spot is None or futures is None:
+                    continue
+                spot_value = float(spot)
+                idle = min(spot_value, max(0.0, float(idle_usdt)))
+                totals.append(max(0.0, spot_value - idle) + float(futures))
+    except OSError:
+        return []
+    return totals
 
 
 @dataclass
@@ -218,6 +281,72 @@ class HFLiveEngine:
     def _spot_order_id(self, latest_ts: pd.Timestamp, symbol: str, side: str) -> str:
         return f"hfS-{self._epoch(latest_ts)}-{symbol}-{side[0]}"
 
+    def _sync_spot_allocation(self, spot_equity: float) -> None:
+        """Partition spot equity into a fixed idle USDT reserve and a floating managed sleeve.
+
+        Capping current managed spot equity at a fixed number would freeze the spot leg's
+        mark-to-market PnL and make a delta-neutral carry look like it only earns/loses on the
+        futures leg. Instead, keep idle USDT fixed and let managed spot equity float with the
+        account, so spot PnL flows into strategy equity.
+        """
+        cap = self.config.spot_equity_cap
+        cap_changed = self.state.spot_cap_used is not None and self.state.spot_cap_used != cap
+        needs_sync = (
+            self.state.spot_idle_usdt is None
+            or self.state.spot_managed_capital is None
+            or cap_changed
+        )
+        if not needs_sync:
+            return
+        inferred: Optional[Dict[str, float]] = None
+        if self.state.spot_idle_usdt is None and not cap_changed and self.state.carry_qty:
+            inferred = infer_spot_allocation_from_journal(Path(self.config.journal_path))
+        if inferred is not None:
+            idle = inferred["idle_spot_usdt"]
+            managed_capital = inferred["managed_capital"]
+            source = "journal_migration"
+        elif (
+            self.state.spot_idle_usdt is not None
+            and not cap_changed
+            and self.state.spot_managed_capital is None
+        ):
+            idle = max(0.0, float(self.state.spot_idle_usdt))
+            managed_capital = (
+                max(0.0, min(spot_equity, float(cap)))
+                if cap is not None
+                else max(0.0, spot_equity - idle)
+            )
+            source = "existing_idle"
+        else:
+            managed_now = max(0.0, min(spot_equity, float(cap))) if cap is not None else spot_equity
+            idle = max(0.0, spot_equity - managed_now)
+            managed_capital = managed_now
+            source = "spot_equity_cap"
+        self.state.spot_idle_usdt = idle
+        self.state.spot_cap_used = cap
+        self.state.spot_managed_capital = managed_capital
+        if source == "journal_migration":
+            corrected_totals = corrected_cycle_totals_from_journal(
+                Path(self.config.journal_path), idle
+            )
+            anchors = [value for value in corrected_totals if value > 0]
+            if self.state.day_start_equity > 0:
+                anchors.append(self.state.day_start_equity)
+            if anchors:
+                # Legacy cycles used a fixed managed spot cap, so the old peak was
+                # inflated by futures-only mark-to-market. Reset it from the
+                # corrected cycle history before the next risk check.
+                self.state.peak_equity = max(anchors)
+        self._journal(
+            "spot_allocation",
+            source=source,
+            spot_equity=spot_equity,
+            idle_spot_usdt=idle,
+            managed_spot_equity=max(0.0, spot_equity - idle),
+            managed_capital=managed_capital,
+            spot_equity_cap=cap,
+        )
+
     # ------------------------------------------------------------- snapshots
     def fetch_snapshot(self, now: Optional[datetime] = None) -> AccountSnapshot:
         now = _to_utc(now)
@@ -278,10 +407,10 @@ class HFLiveEngine:
         futures_unrealized = float(account.get("unrealized_pnl", 0.0) or 0.0)
         initial_margin = float(account.get("total_initial_margin", 0.0) or 0.0)
         maint_margin = float(account.get("total_maint_margin", 0.0) or 0.0)
-        cap = self.config.spot_equity_cap
-        managed_spot_equity = min(spot_equity, float(cap)) if cap is not None else spot_equity
-        managed_spot_equity = max(0.0, managed_spot_equity)
-        idle_spot_equity = max(0.0, spot_equity - managed_spot_equity)
+        self._sync_spot_allocation(spot_equity)
+        raw_idle = max(0.0, float(self.state.spot_idle_usdt or 0.0))
+        idle_spot_equity = min(spot_equity, raw_idle)
+        managed_spot_equity = max(0.0, spot_equity - idle_spot_equity)
         total_equity = managed_spot_equity + futures_equity
         account_equity = spot_equity + futures_equity
         return AccountSnapshot(
@@ -1435,6 +1564,8 @@ class HFLiveEngine:
             spot_equity=final_snapshot.spot_equity,
             managed_spot_equity=final_snapshot.managed_spot_equity,
             idle_spot_equity=final_snapshot.idle_spot_equity,
+            spot_idle_usdt=self.state.spot_idle_usdt,
+            spot_managed_capital=self.state.spot_managed_capital,
             account_equity=final_snapshot.account_equity,
             futures_equity=final_snapshot.futures_equity,
             futures_available=final_snapshot.futures_available,

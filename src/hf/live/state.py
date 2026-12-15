@@ -26,6 +26,12 @@ class HFLiveState:
     event_qty: Dict[str, float] = field(default_factory=dict)
     last_event_weights: Dict[str, float] = field(default_factory=dict)
     carry_qty: Dict[str, float] = field(default_factory=dict)
+    # Spot sleeve partitioning: idle USDT stays outside the strategy; managed
+    # spot equity = account spot equity - spot_idle_usdt, so spot PnL flows
+    # into strategy equity (a fixed cap would hide the spot hedge PnL).
+    spot_idle_usdt: Optional[float] = None
+    spot_cap_used: Optional[float] = None
+    spot_managed_capital: Optional[float] = None
     carry_ts: Optional[str] = None
     carry_entry_equity: float = 0.0
     peak_equity: float = 0.0

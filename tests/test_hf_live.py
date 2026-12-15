@@ -473,6 +473,54 @@ def test_spot_equity_cap_enables_full_target_with_small_futures(tmp_path):
     assert abs(spot.free["BTC"]) * 100.0 == pytest.approx(6_125.0, rel=1e-2)
 
 
+def test_managed_spot_pnl_flows_into_strategy_equity(tmp_path):
+    engine, spot, futures, store, state, now, closes = _engine(tmp_path, spot_equity_cap=16_000.0)
+    spot.free["USDT"] = 58_000.0
+    futures.wallet = 5_000.0
+    engine.run_once(now)
+    assert state.spot_idle_usdt == pytest.approx(42_000.0)
+    assert state.spot_managed_capital == pytest.approx(16_000.0)
+    snapshot = engine.fetch_snapshot(now)
+    assert snapshot.managed_spot_equity == pytest.approx(16_000.0)
+    assert snapshot.total_equity == pytest.approx(21_000.0)
+
+    # BTC/ETH +10%: spot long gains 1,225, perp short loses 1,225 (carry net ~0);
+    # the SOL event long gains 315, so strategy equity should rise by ~315.
+    spot.prices.update({"BTCUSDT": 110.0, "ETHUSDT": 55.0})
+    futures.marks.update({"BTCUSDT": 110.0, "ETHUSDT": 55.0, "SOLUSDT": 11.0})
+    snapshot = engine.fetch_snapshot(now)
+    assert snapshot.managed_spot_equity == pytest.approx(17_225.0, rel=1e-3)
+    assert snapshot.idle_spot_equity == pytest.approx(42_000.0)
+    assert snapshot.spot_equity == pytest.approx(59_225.0, rel=1e-3)
+    assert snapshot.futures_unrealized == pytest.approx(-910.0, rel=1e-2)
+    assert snapshot.total_equity == pytest.approx(21_315.0, rel=1e-3)
+    assert snapshot.account_equity == pytest.approx(63_315.0, rel=1e-3)
+
+
+def test_spot_allocation_migrates_existing_state_from_first_cycle(tmp_path):
+    engine, spot, futures, store, state, now, closes = _engine(tmp_path, spot_equity_cap=16_000.0)
+    spot.free["USDT"] = 58_000.0
+    futures.wallet = 5_000.0
+    engine.run_once(now)
+    # Simulate a state written before the spot-allocation fields existed.
+    state.spot_idle_usdt = None
+    state.spot_cap_used = None
+    state.spot_managed_capital = None
+    state.peak_equity = 21_195.52  # inflated by the old futures-only accounting
+    save_state(Path(tmp_path / "state.json"), state)
+    migrated = load_state(Path(tmp_path / "state.json"))
+    spot.prices.update({"BTCUSDT": 110.0, "ETHUSDT": 55.0})
+    futures.marks.update({"BTCUSDT": 110.0, "ETHUSDT": 55.0, "SOLUSDT": 11.0})
+    fresh = HFLiveEngine(engine.config, spot, futures, migrated, data_store=store)
+    snapshot = fresh.fetch_snapshot(now)
+    assert migrated.spot_idle_usdt == pytest.approx(42_000.0)
+    assert migrated.spot_cap_used == pytest.approx(16_000.0)
+    assert migrated.spot_managed_capital == pytest.approx(16_000.0)
+    assert migrated.peak_equity == pytest.approx(21_000.0)
+    assert snapshot.managed_spot_equity == pytest.approx(17_225.0, rel=1e-3)
+    assert snapshot.total_equity == pytest.approx(21_315.0, rel=1e-3)
+
+
 def test_carry_requires_both_legs_above_minimums(tmp_path):
     engine, spot, futures, store, state, now, closes = _engine(tmp_path)
     spot.free["USDT"] = 60.0
@@ -696,6 +744,8 @@ def test_dashboard_snapshot_from_fake_venues(tmp_path):
     assert snapshot["runner"]["last_processed_ts"] is not None
     assert snapshot["account"]["strategy_equity"] == pytest.approx(10_000.0, rel=2e-3)
     assert snapshot["account"]["spot"]["managed"] == pytest.approx(6_000.0, rel=2e-3)
+    assert snapshot["account"]["spot"]["managed_capital"] == pytest.approx(6_000.0, rel=2e-3)
+    assert snapshot["account"]["spot"]["unrealized_pnl"] == pytest.approx(0.0, abs=1.0)
     symbols = {row["symbol"] for row in snapshot["positions"]}
     assert {"BTCUSDT", "ETHUSDT", "SOLUSDT"} <= symbols
     btc = next(row for row in snapshot["positions"] if row["symbol"] == "BTCUSDT")
@@ -709,6 +759,51 @@ def test_dashboard_snapshot_from_fake_venues(tmp_path):
     assert snapshot["strategy"]["carry_qty"]["BTCUSDT"] == pytest.approx(state.carry_qty["BTCUSDT"])
     assert snapshot["strategy"]["event_budget_desired"] == pytest.approx(3_000.0)
     assert snapshot["runner"]["day_pnl"] == pytest.approx(0.0, abs=50.0)
+
+
+def test_dashboard_strategy_equity_includes_spot_pnl_with_cap(tmp_path):
+    from hf.live.dashboard import DashboardService
+
+    engine, spot, futures, store, state, now, closes = _engine(tmp_path, spot_equity_cap=16_000.0)
+    spot.free["USDT"] = 58_000.0
+    futures.wallet = 5_000.0
+    engine.run_once(now)
+    spot.prices.update({"BTCUSDT": 110.0, "ETHUSDT": 55.0})
+    futures.marks.update({"BTCUSDT": 110.0, "ETHUSDT": 55.0, "SOLUSDT": 11.0})
+    service = DashboardService(engine.config, spot, futures, cache_seconds=0, fills_cache_seconds=0)
+    snapshot = service.build_snapshot(force=True)
+
+    assert snapshot["account"]["spot"]["managed"] == pytest.approx(17_225.0, rel=1e-3)
+    assert snapshot["account"]["spot"]["unrealized_pnl"] == pytest.approx(1_225.0, rel=1e-3)
+    assert snapshot["account"]["futures"]["unrealized_pnl"] == pytest.approx(-910.0, rel=1e-2)
+    assert snapshot["account"]["strategy_equity"] == pytest.approx(21_315.0, rel=1e-3)
+    assert snapshot["runner"]["day_pnl"] == pytest.approx(315.0, rel=2e-2)
+
+
+def test_dashboard_reconciles_legacy_cycle_equity():
+    from hf.live.dashboard import reconcile_cycle_equity
+
+    cycles = [
+        {
+            "spot_equity": 59_444.681675,
+            "managed_spot_equity": 16_000.0,
+            "idle_spot_equity": 43_444.681675,
+            "futures_equity": 4_995.52723596,
+            "total_equity": 20_995.52723596,
+        },
+        {
+            "spot_equity": 59_366.15879,
+            "managed_spot_equity": 16_000.0,
+            "idle_spot_equity": 43_366.15879,
+            "futures_equity": 5_066.59748301,
+            "total_equity": 21_066.59748301,
+        },
+    ]
+    reconcile_cycle_equity(cycles, 43_444.681675)
+    assert cycles[0]["total_equity"] == pytest.approx(20_995.52723596)
+    assert cycles[1]["managed_spot_equity"] == pytest.approx(15_921.477115)
+    assert cycles[1]["idle_spot_equity"] == pytest.approx(43_444.681675)
+    assert cycles[1]["total_equity"] == pytest.approx(20_988.07459801)
 
 
 def test_dashboard_summarizes_journal_orders_cycles_and_events():
