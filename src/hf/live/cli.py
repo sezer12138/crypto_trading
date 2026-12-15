@@ -46,6 +46,41 @@ def _display_asset(asset: str) -> str:
     return "USDT" if asset == "USDT" else _base_asset(asset)
 
 
+_STABLE_ASSETS = {
+    "USDC",
+    "TUSD",
+    "FDUSD",
+    "USDP",
+    "USDE",
+    "USD1",
+    "USDS",
+    "RLUSD",
+    "FRAX",
+    "BFUSD",
+    "XUSD",
+    "USDD",
+    "GUSD",
+    "DAI",
+    "BUSD",
+}
+
+
+def _summarize_other_assets(assets: Dict[str, float], limit: int = 6) -> str:
+    """Summarize non-managed spot assets instead of dumping hundreds of testnet faucet tokens."""
+    if not assets:
+        return ""
+    stable = {asset: qty for asset, qty in assets.items() if asset in _STABLE_ASSETS}
+    others = {asset: qty for asset, qty in assets.items() if asset not in _STABLE_ASSETS}
+    parts = [f"{len(assets)} other spot assets ignored in equity"]
+    if stable:
+        top = sorted(stable.items(), key=lambda item: -item[1])[:5]
+        parts.append("stablecoins: " + ", ".join(f"{asset}={qty:g}" for asset, qty in top))
+    if others:
+        top = sorted(others.items(), key=lambda item: -item[1])[:limit]
+        parts.append("largest examples: " + ", ".join(f"{asset}={qty:g}" for asset, qty in top))
+    return "; ".join(parts)
+
+
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="config/hf_testnet.yaml")
@@ -280,7 +315,7 @@ def run_check(config: HFLiveConfig, args: argparse.Namespace) -> None:
         )
     )
     if snapshot.other_spot_assets:
-        print(f"  WARNING: other spot assets ignored in equity: {snapshot.other_spot_assets}")
+        print(f"  WARNING: {_summarize_other_assets(snapshot.other_spot_assets)}")
     print(
         f"futures equity: {snapshot.futures_equity:,.2f} USDT | wallet={snapshot.futures_wallet:,.2f} "
         f"available={snapshot.futures_available:,.2f} unrealized={snapshot.futures_unrealized:,.2f}"
@@ -451,7 +486,10 @@ def run_check(config: HFLiveConfig, args: argparse.Namespace) -> None:
             f"({plan.expected_margin:,.2f}); keep a buffer"
         )
     if snapshot.other_spot_assets:
-        warnings.append(f"other spot assets are not managed: {snapshot.other_spot_assets}")
+        warnings.append(
+            _summarize_other_assets(snapshot.other_spot_assets)
+            + " (not counted in equity or managed; convert to USDT manually if needed)"
+        )
     if config.event_weight > 0 and event_diag and not event_diag.get("trend_ok", False):
         warnings.append(
             "event regime filter is OFF (BTC below its "
@@ -489,7 +527,7 @@ def print_account(config: HFLiveConfig, args: argparse.Namespace) -> None:
     )
     print(f"spot equity: {snapshot.spot_equity:,.2f}")
     if snapshot.other_spot_assets:
-        print(f"other spot assets: {snapshot.other_spot_assets}")
+        print(f"other spot assets: {_summarize_other_assets(snapshot.other_spot_assets)}")
     print(
         f"futures: wallet={snapshot.futures_wallet:,.2f} equity={snapshot.futures_equity:,.2f} "
         f"available={snapshot.futures_available:,.2f} unrealized={snapshot.futures_unrealized:,.2f}"
