@@ -715,6 +715,21 @@ class BinanceFuturesClient(ExchangeClient):
         if not raw_positions:
             raw_positions = self._fetch_position_risk()
         positions = self._fill_missing_mark_prices(_normalize_positions(raw_positions))
+        # Newer v3 account payloads can omit entryPrice/markPrice on position
+        # rows. Merge those fields from positionRisk when needed so account
+        # views and diagnostics show real entry prices.
+        if positions and any(not position.get("entry_price") for position in positions.values()):
+            try:
+                risk_positions = _normalize_positions(self._fetch_position_risk())
+            except BinanceFuturesAPIError:
+                risk_positions = {}
+            for symbol, risk_row in risk_positions.items():
+                position = positions.get(symbol)
+                if not position:
+                    continue
+                for field in ("entry_price", "mark_price", "unrealized_pnl", "leverage"):
+                    if not position.get(field) and risk_row.get(field):
+                        position[field] = risk_row[field]
         assets = [item for item in payload.get("assets") or [] if isinstance(item, Mapping)]
 
         if _has_value(payload, "totalWalletBalance"):

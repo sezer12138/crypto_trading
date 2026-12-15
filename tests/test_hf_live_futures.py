@@ -763,6 +763,44 @@ def test_get_account_uses_v3_payload_and_keeps_only_nonzero_positions():
     ]
 
 
+def test_get_account_merges_entry_price_from_position_risk_when_v3_omits_it():
+    payload = _account_payload()
+    payload["positions"][0].pop("entryPrice")
+    risk_rows = [
+        {
+            "symbol": "BTCUSDT",
+            "positionSide": "BOTH",
+            "positionAmt": "0.010",
+            "entryPrice": "45000",
+            "markPrice": "46000",
+            "unRealizedProfit": "15.0",
+            "leverage": "10",
+        }
+    ]
+
+    def handler(method, url, params, headers):
+        path = urlparse(url).path
+        if path == "/fapi/v3/account":
+            return FakeResponse(payload)
+        if path == "/fapi/v1/premiumIndex":
+            return FakeResponse(_premium_payload({"BTCUSDT": 46000.0}))
+        if path == "/fapi/v2/positionRisk":
+            return FakeResponse(risk_rows)
+        raise AssertionError(f"unexpected call: {path}")
+
+    client, session = make_client(handler)
+    account = client.get_account()
+    position = account["positions"]["BTCUSDT"]
+    assert position["entry_price"] == pytest.approx(45000.0)
+    assert position["mark_price"] == pytest.approx(46000.0)
+    assert position["leverage"] == pytest.approx(10.0)
+    assert [urlparse(call["url"]).path for call in session.calls] == [
+        "/fapi/v3/account",
+        "/fapi/v1/premiumIndex",
+        "/fapi/v2/positionRisk",
+    ]
+
+
 def test_get_account_falls_back_to_v2_when_v3_fails():
     def handler(method, url, params, headers):
         path = urlparse(url).path
