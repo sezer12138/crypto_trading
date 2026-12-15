@@ -209,6 +209,55 @@ python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --account
 Shows spot balances, futures equity/margin/positions, funding rate info, open orders, recent
 futures and spot fills, and state summary.
 
+### Read-only web dashboard
+
+For continuous observation, run the local web dashboard alongside the bot (it is read-only,
+does not take the single-instance lock, does not write state/journal, and never exposes API keys
+to the browser):
+
+```bash
+python scripts/run_hf_dashboard.py --config config/hf_testnet.yaml --port 8765
+# open http://127.0.0.1:8765/
+```
+
+The page auto-refreshes every 5 seconds and shows:
+
+- KPI cards: strategy equity, day PnL, futures equity/available, unrealized PnL, margin usage,
+  event budget, carry notional, drawdown from peak;
+- Spot and Futures account cards (managed vs idle spot equity, funding rates and next-funding
+  countdown, open orders);
+- positions and delta table (spot qty/value, futures qty, entry, mark, uPnL, notional,
+  leverage, liquidation price, net delta, carry/event targets);
+- runner/regime state (RUNNING/OFFLINE/HALTED/KILL, last cycle, next 1h bar close countdown,
+  BTC EMA regime ON/OFF, selection timestamp);
+- strategy state (carry/event target quantities, event budget/margin capacity, last cycle notes);
+- Top-8 event configs with validation Sharpe and active counts, active event entries;
+- strategy equity curve from completed bars (it starts accumulating after the next 1h close);
+- order history tabs: strategy journal orders (`logs/hf_testnet.jsonl`, with client order IDs
+  and errors), Futures fills, Spot fills; search filter by symbol/side/order ID;
+- recent journal events (selection, carry plans, event entries, order errors, halts, flattens).
+
+Runtime options: `--host` (default `127.0.0.1`), `--port` (default `8765`),
+`--cache-seconds` (default 3), `--fills-cache-seconds` (default 15), `--no-fills` (skip exchange
+fill queries for faster refresh). Interface flags: `--config`, `--mode`, `--verbose`.
+
+Notes:
+
+- Keep the bind address on localhost; the dashboard has no authentication. Binding `0.0.0.0`
+  prints a warning and exposes account data to the network.
+- It reads the same `state` and `journal` files as the runner and queries the testnet account
+  read-only. It can run while the continuous runner is active; `--check`/`--account` and the
+  dashboard can all be used concurrently.
+- The first snapshot can take 5–15 seconds because it queries fills for all 20 symbols; later
+  refreshes use a short cache (`--cache-seconds` / `--fills-cache-seconds`). The first equity
+  chart point appears after the first completed cycle; subsequent points are added on each new
+  1h bar.
+- If you close the terminal that started the dashboard, the page stops updating; restart the
+  command or run it in `tmux`/`nohup`. The DSH Web GUI and this dashboard are separate pages.
+- The order table's "策略订单" tab comes from the bot journal; "Futures 成交"/"Spot 成交" show
+  exchange fills (including older testnet fills). Missing futures average prices are backfilled
+  from order lookup for the journal table.
+
 ## 5. State, journal, and resets
 
 - State: `data/live/state_hf_testnet.json` — last processed bar, selected configs, active event
@@ -383,5 +432,7 @@ The backtest is the reference for the strategy logic, but the testnet runner nec
 - `src/hf/live/engine.py` — combined carry + event engine, sizing, reconciliation, risk.
 - `src/hf/live/state.py` — durable state and journal helpers.
 - `src/hf/live/cli.py` — `--check`, `--account`, `--once`, run, `--flatten-testnet`.
+- `src/hf/live/dashboard.py`, `src/hf/live/dashboard.html`, `scripts/run_hf_dashboard.py` —
+  read-only local web monitor.
 - `config/hf_testnet.example.yaml` — template; copy to gitignored `config/hf_testnet.yaml`.
 - `tests/test_hf_live*.py` — unit/engine tests with fake venues.

@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 426 tests passing (`pytest tests/ -q`).
+- Full test suite: 430 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 - Medium/high-frequency research lives in `src/hf/`; the current candidate is a 70% BTC+ETH
   delta-neutral carry + 30% walk-forward VWAP-dip event ensemble (report:
@@ -130,6 +130,8 @@ python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --once
 python scripts/run_hf_testnet.py --config config/hf_testnet.yaml
 python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --account
 python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --flatten-testnet --reset-state
+# Read-only local web dashboard (can run alongside the bot; no orders, no state lock)
+python scripts/run_hf_dashboard.py --config config/hf_testnet.yaml --port 8765
 
 # Real-time data
 python src/main.py                     # REST polling
@@ -369,6 +371,10 @@ Four entry points:
 - `cli.py` — `--check` (read-only plan), `--account`, `--once`, continuous run,
   `--flatten-testnet`, `--reset-state`, `--refresh-selection`, `--trend-filter` (plumbing
   override), single-instance lock. Live mode is gated.
+- `dashboard.py` / `dashboard.html` / `scripts/run_hf_dashboard.py` — read-only local web
+  monitor (positions/account/funding/selection/event entries/equity curve/order + fill
+  history). Serves `/api/snapshot`; read-only, no state lock, no keys exposed; defaults to
+  127.0.0.1:8765. DSH GUI is separate; open the printed URL in a browser.
 - Testnet constraints: Binance only, one-way mode only, cross margin assumed, spot/futures wallet
   split means sizing can be scaled by available margin/spot USDT; testnet prices/funding differ
   from production. Not live-ready.
@@ -418,7 +424,8 @@ Four entry points:
 - `tests/test_hf_event_carry.py` — VWAP-dip event weights, trend mask causality, walk-forward
   folds and carry/event blend validation.
 - `tests/test_hf_live.py` — combined testnet engine with fake spot/futures venues: carry/event
-  entry, hold expiry, kill switch, daily-loss halt, flatten, state, CLI check/account/gate.
+  entry, hold expiry, kill switch, daily-loss halt, flatten, state, spot cap, CLI
+  check/account/gate, and dashboard snapshot/HTTP tests.
 - `tests/test_hf_live_futures.py` — futures adapter signatures, kline pagination, account
   fallbacks, order payloads, error handling (mock HTTP).
 - `tests/test_hf_live_selection.py` — kline cache/incremental update, causal selection,

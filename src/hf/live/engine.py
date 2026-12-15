@@ -775,6 +775,19 @@ class HFLiveEngine:
                 reduce_only=reduce_only,
             )
             result = self.futures.place_market_order(request)
+            if result.avg_price <= 0 and result.executed_qty > 0:
+                # Some testnet MARKET responses return avgPrice=0 immediately;
+                # the order lookup endpoint usually has the real average.
+                for attempt in range(2):
+                    try:
+                        detail = self.futures.get_order(symbol, client_order_id)
+                    except Exception:  # noqa: BLE001
+                        detail = None
+                    if detail is not None and detail.avg_price > 0:
+                        result = detail
+                        break
+                    if attempt == 0:
+                        time.sleep(0.2)
             self._journal(
                 "order",
                 venue="futures",

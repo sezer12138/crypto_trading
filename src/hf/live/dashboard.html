@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HF Carry + Event Monitor</title>
+  <style>
+    :root {
+      --bg: #080c14;
+      --bg-2: #0b111c;
+      --panel: #101827;
+      --panel-2: #0d1420;
+      --panel-3: #141e30;
+      --border: #1e2b40;
+      --border-2: #26364f;
+      --text: #e8eef8;
+      --muted: #8b9bb4;
+      --muted-2: #64748b;
+      --accent: #62a8ff;
+      --accent-2: #8b7dff;
+      --green: #2ee6a6;
+      --red: #ff6b7a;
+      --amber: #ffc857;
+      --cyan: #4dd8e6;
+      --shadow: 0 14px 38px rgba(0, 0, 0, 0.35);
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background:
+        radial-gradient(1200px 600px at 85% -10%, rgba(98, 168, 255, 0.09), transparent 60%),
+        radial-gradient(900px 500px at 10% 0%, rgba(139, 125, 255, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1500px; margin: 0 auto; padding: 20px 22px 36px; }
+    header.topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 6px 0 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, #2f6bff, #8b7dff);
+      display: grid; place-items: center; font-weight: 800; letter-spacing: -0.5px;
+      color: white; font-family: var(--mono); box-shadow: 0 8px 22px rgba(80, 110, 255, 0.35);
+    }
+    .brand h1 { font-size: 18px; margin: 0; font-weight: 700; letter-spacing: 0.1px; }
+    .brand .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      letter-spacing: 0.4px; text-transform: uppercase;
+      background: var(--panel-3); color: var(--muted); border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.9; }
+    .badge.running { color: var(--green); border-color: rgba(46, 230, 166, 0.35); background: rgba(46, 230, 166, 0.08); }
+    .badge.running::before { animation: pulse 1.6s infinite; }
+    .badge.offline { color: var(--muted); }
+    .badge.halted, .badge.kill_switch { color: var(--red); border-color: rgba(255, 107, 122, 0.4); background: rgba(255, 107, 122, 0.09); }
+    .badge.kill { color: var(--red); border-color: rgba(255, 107, 122, 0.4); }
+    .badge.on { color: var(--green); border-color: rgba(46, 230, 166, 0.35); background: rgba(46, 230, 166, 0.08); }
+    .badge.off { color: var(--amber); border-color: rgba(255, 200, 87, 0.35); background: rgba(255, 200, 87, 0.08); }
+    .badge.blue { color: var(--accent); border-color: rgba(98, 168, 255, 0.35); background: rgba(98, 168, 255, 0.08); }
+    .badge.purple { color: var(--accent-2); border-color: rgba(139, 125, 255, 0.35); background: rgba(139, 125, 255, 0.08); }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .refresh-controls { display: flex; align-items: center; gap: 8px; margin-left: 4px; }
+    .refresh-controls label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    button {
+      font-family: var(--sans); font-size: 12px; font-weight: 600; cursor: pointer;
+      background: var(--panel-3); color: var(--text); border: 1px solid var(--border-2);
+      border-radius: 9px; padding: 7px 12px; transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button:active { transform: translateY(1px); }
+    input[type="checkbox"] { accent-color: var(--accent); }
+    .banner {
+      margin: 0 0 14px; padding: 10px 13px; border-radius: 10px; font-size: 12px;
+      border: 1px solid rgba(255, 107, 122, 0.35); background: rgba(255, 107, 122, 0.08);
+      color: #ffc4ca; display: flex; gap: 8px; align-items: flex-start;
+    }
+    .banner.hidden { display: none; }
+    .meta-line {
+      display: flex; gap: 18px; flex-wrap: wrap; align-items: center;
+      color: var(--muted); font-size: 12px; margin: 0 0 14px;
+    }
+    .meta-line strong { color: var(--text); font-weight: 600; }
+    .meta-line .dot { width: 4px; height: 4px; border-radius: 50%; background: var(--border-2); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi {
+      position: relative; overflow: hidden;
+      background: linear-gradient(180deg, rgba(20, 30, 48, 0.95), rgba(13, 20, 32, 0.95));
+      border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 15px 13px;
+      box-shadow: var(--shadow);
+    }
+    .kpi::after {
+      content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(98, 168, 255, 0.65), transparent);
+      opacity: 0.55;
+    }
+    .kpi .label { font-size: 11px; color: var(--muted); letter-spacing: 0.5px; text-transform: uppercase; }
+    .kpi .value { font-family: var(--mono); font-size: 23px; font-weight: 700; letter-spacing: -0.5px; margin: 5px 0 3px; }
+    .kpi .sub { font-size: 11px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pos { color: var(--green) !important; }
+    .neg { color: var(--red) !important; }
+    .warn { color: var(--amber) !important; }
+    .blue { color: var(--accent) !important; }
+    .muted { color: var(--muted) !important; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .card {
+      background: linear-gradient(180deg, rgba(16, 24, 39, 0.96), rgba(12, 18, 30, 0.96));
+      border: 1px solid var(--border); border-radius: var(--radius); padding: 15px 16px;
+      box-shadow: var(--shadow); margin-bottom: 14px; min-width: 0;
+    }
+    .grid-2 .card { margin-bottom: 0; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .card-head h2 { font-size: 14px; margin: 0; font-weight: 700; letter-spacing: 0.2px; }
+    .card-head .hint { font-size: 11px; color: var(--muted-2); }
+    .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+    .kv.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .kv .item { background: var(--panel-2); border: 1px solid rgba(30, 43, 64, 0.7); border-radius: 9px; padding: 8px 10px; min-width: 0; }
+    .kv .item .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .kv .item .v { font-family: var(--mono); font-size: 13px; font-weight: 600; margin-top: 2px; word-break: break-word; }
+    .kv .item .v.small { font-size: 11px; font-weight: 500; }
+    .balance-row { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px dashed rgba(38, 54, 79, 0.65); font-size: 13px; }
+    .balance-row:last-child { border-bottom: 0; }
+    .balance-row .asset { color: var(--muted); font-size: 12px; letter-spacing: 0.4px; }
+    .balance-row .amount { font-family: var(--mono); font-size: 13px; }
+    .note { font-size: 11px; color: var(--muted-2); line-height: 1.6; margin-top: 8px; word-break: break-word; }
+    .note code { font-family: var(--mono); color: var(--muted); background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
+    .table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid rgba(30, 43, 64, 0.7); }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    thead th {
+      position: sticky; top: 0; z-index: 1; text-align: left; padding: 8px 10px;
+      background: #111a2b; color: var(--muted); font-weight: 600; font-size: 10px;
+      letter-spacing: 0.5px; text-transform: uppercase; border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody td { padding: 7px 10px; border-bottom: 1px solid rgba(30, 43, 64, 0.45); white-space: nowrap; vertical-align: middle; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: rgba(98, 168, 255, 0.045); }
+    td.num, th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    td.mono { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    td.err { color: var(--red); font-size: 11px; max-width: 240px; white-space: normal; }
+    .empty { padding: 24px 12px; text-align: center; color: var(--muted-2); font-size: 12px; }
+    .side-buy { color: var(--green); font-weight: 700; }
+    .side-sell { color: var(--red); font-weight: 700; }
+    .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.3px; background: var(--panel-3); color: var(--muted); border: 1px solid var(--border); }
+    .tag.ok { color: var(--green); border-color: rgba(46, 230, 166, 0.35); background: rgba(46, 230, 166, 0.08); }
+    .tag.bad { color: var(--red); border-color: rgba(255, 107, 122, 0.35); background: rgba(255, 107, 122, 0.08); }
+    .tag.warn { color: var(--amber); border-color: rgba(255, 200, 87, 0.35); background: rgba(255, 200, 87, 0.08); }
+    .tag.blue { color: var(--accent); border-color: rgba(98, 168, 255, 0.35); background: rgba(98, 168, 255, 0.08); }
+    .tag.purple { color: var(--accent-2); border-color: rgba(139, 125, 255, 0.35); background: rgba(139, 125, 255, 0.08); }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 6px 10px; border-radius: 8px; font-size: 11px; font-weight: 600;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--border-2); }
+    .tab-btn.active { color: var(--accent); background: rgba(98, 168, 255, 0.1); border-color: rgba(98, 168, 255, 0.35); }
+    .order-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; flex-wrap: wrap; }
+    .order-toolbar input {
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; width: 260px; max-width: 100%;
+      outline: none; font-family: var(--sans);
+    }
+    .order-toolbar input:focus { border-color: var(--accent); }
+    .order-toolbar .count { font-size: 11px; color: var(--muted-2); }
+    .chart { width: 100%; min-height: 250px; position: relative; }
+    .chart svg { width: 100%; height: auto; display: block; }
+    .chart .grid-line { stroke: rgba(38, 54, 79, 0.65); stroke-width: 1; }
+    .chart .axis-text { fill: var(--muted-2); font-size: 10px; font-family: var(--mono); }
+    .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    .chart .area { fill: url(#eqGrad); }
+    .chart .dot { fill: var(--accent); stroke: #0b111c; stroke-width: 1.5; }
+    .scroll-box { max-height: 360px; overflow: auto; border-radius: 10px; }
+    .scroll-box table thead th { top: 0; }
+    .funding-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed rgba(38, 54, 79, 0.65); font-size: 12px; }
+    .funding-row:last-child { border-bottom: 0; }
+    .funding-row .sym { font-weight: 700; font-size: 12px; }
+    .funding-row .meta { color: var(--muted); font-size: 11px; font-family: var(--mono); }
+    .footer { color: var(--muted-2); font-size: 11px; margin-top: 18px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .footer a { color: var(--muted); }
+    .progress { height: 6px; background: var(--panel-3); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .progress > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--green), var(--amber)); }
+    .progress.danger > i { background: linear-gradient(90deg, var(--amber), var(--red)); }
+    .inline-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--muted); }
+    .inline-dot.green { background: var(--green); }
+    .inline-dot.red { background: var(--red); }
+    .inline-dot.amber { background: var(--amber); }
+    .mono { font-family: var(--mono); }
+    .small { font-size: 11px; }
+    .nowrap { white-space: nowrap; }
+    @media (max-width: 1100px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .wrap { padding: 12px 12px 28px; }
+      .kpi-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .kpi { padding: 11px 11px; }
+      .kpi .value { font-size: 18px; }
+      .brand h1 { font-size: 16px; }
+      .kv, .kv.three { grid-template-columns: 1fr 1fr; }
+      .order-toolbar input { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">HF</div>
+        <div>
+          <h1>Carry + Event Monitor</h1>
+          <div class="sub" id="subtitle">Binance Testnet · read-only dashboard</div>
+        </div>
+      </div>
+      <div class="top-right">
+        <span class="badge" id="modeBadge">TESTNET</span>
+        <span class="badge" id="runnerBadge">LOADING</span>
+        <span class="badge" id="regimeBadge">REGIME —</span>
+        <span class="badge kill" id="killBadge" style="display:none">KILL SWITCH</span>
+        <div class="refresh-controls">
+          <label><input type="checkbox" id="autoToggle" checked> 自动刷新</label>
+          <button id="refreshBtn" type="button">立即刷新</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="banner hidden" id="errorBanner"></div>
+    <div class="banner" id="loadingState" style="border-color: rgba(98,168,255,0.35); background: rgba(98,168,255,0.08); color: #b9d7ff">
+      正在加载账户、持仓与策略数据… 首次加载可能需要 5–15 秒（需要查询 20 个 symbol 的成交记录）。
+    </div>
+
+    <div class="meta-line">
+      <span>更新于 <strong id="lastUpdated">—</strong></span>
+      <span class="dot"></span>
+      <span>下一根 1h 收盘 <strong id="nextBarMeta">—</strong></span>
+      <span class="dot"></span>
+      <span>runner 最后 cycle <strong id="lastCycleMeta">—</strong></span>
+      <span class="dot"></span>
+      <span>自动刷新倒计时 <strong id="refreshCountdown">—</strong></span>
+    </div>
+
+    <section class="kpi-grid" id="kpiGrid"></section>
+
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-head"><h2>Spot 账户</h2><span class="hint">USDT + BTC/ETH 计入策略</span></div>
+        <div id="spotCard"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Futures 账户</h2><span class="hint">USDⓈ-M · one-way</span></div>
+        <div id="futuresCard"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>持仓与 Delta</h2>
+        <span class="hint">Spot + Futures 净头寸；carry 腿 BTC/ETH 的 net delta 应接近 0</span>
+      </div>
+      <div class="table-wrap">
+        <table id="positionsTable">
+          <thead>
+            <tr>
+              <th>Symbol</th><th>状态</th>
+              <th class="num">Spot Qty</th><th class="num">Spot Value</th>
+              <th class="num">Futures Qty</th><th class="num">Entry</th><th class="num">Mark</th>
+              <th class="num">uPnL</th><th class="num">Notional</th><th class="num">Lev</th><th class="num">Liq.</th>
+              <th class="num">Net Δ</th><th class="num">Carry 目标</th><th class="num">Event 目标</th>
+            </tr>
+          </thead>
+          <tbody id="positionsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-head"><h2>策略状态</h2><span class="hint">Carry + Event</span></div>
+        <div id="strategyCard"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Runner / Regime</h2><span class="hint">state + journal</span></div>
+        <div id="runnerCard"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Top-8 事件参数</h2>
+        <span class="hint">按验证集 Sharpe 排序；当前 regime 由 BTC EMA2400 过滤</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Config</th><th class="num">Window</th><th class="num">Threshold</th><th class="num">Hold</th><th class="num">Cap</th><th class="num">Val Sharpe</th><th class="num">Active</th></tr></thead>
+          <tbody id="selectionBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>策略净值曲线</h2><span class="hint" id="equityMeta">按已收盘 bar 记录</span></div>
+      <div class="chart" id="equityChart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>历史订单 / 成交</h2>
+        <div class="tabs" id="orderTabs">
+          <button class="tab-btn active" data-tab="journal" type="button">策略订单</button>
+          <button class="tab-btn" data-tab="futures" type="button">Futures 成交</button>
+          <button class="tab-btn" data-tab="spot" type="button">Spot 成交</button>
+        </div>
+      </div>
+      <div class="order-toolbar">
+        <input id="orderSearch" type="search" placeholder="搜索 symbol / side / client order id …">
+        <span class="count" id="orderCount"></span>
+      </div>
+      <div class="table-wrap scroll-box">
+        <table id="ordersTable">
+          <thead id="ordersHead"></thead>
+          <tbody id="ordersBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-head"><h2>当前事件持仓</h2><span class="hint" id="eventMeta"></span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Config</th><th>Symbol</th><th>Entry</th><th>Expiry</th><th class="num">Hold</th><th>状态</th></tr></thead>
+            <tbody id="eventsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Journal 事件</h2><span class="hint">最近 200 条</span></div>
+        <div class="scroll-box" style="max-height: 300px">
+          <table>
+            <thead><tr><th>Time</th><th>Event</th><th>Summary</th></tr></thead>
+            <tbody id="journalBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div class="footer">
+      <span>Read-only local dashboard · 不会下单、不会修改 state · 仅供 testnet 监控</span>
+      <span>自动刷新每 5s；数据来自 <span class="mono">/api/snapshot</span> 与本地 state/journal</span>
+    </div>
+  </div>
+
+  <script>
+    const REFRESH_MS = 5000;
+    const state = {
+      data: null,
+      tab: 'journal',
+      search: '',
+      auto: true,
+      loading: false,
+      nextFetchAt: 0,
+      lastError: null,
+    };
+    const $ = (id) => document.getElementById(id);
+
+    function esc(value) {
+      return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[ch]));
+    }
+
+    function num(value, digits = 2) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+
+    function usd(value, digits = 2) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      return '$' + num(n, digits);
+    }
+
+    function signedUsd(value, digits = 2) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      return (n >= 0 ? '+' : '-') + '$' + num(Math.abs(n), digits);
+    }
+
+    function pct(value, digits = 2) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      return (n * 100).toFixed(digits) + '%';
+    }
+
+    function signedPct(value, digits = 2) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      return (n >= 0 ? '+' : '') + (n * 100).toFixed(digits) + '%';
+    }
+
+    function qty(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      const abs = Math.abs(n);
+      if (abs >= 1000) return n.toFixed(0);
+      if (abs >= 1) return n.toFixed(4);
+      return n.toFixed(6);
+    }
+
+    function price(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n === 0) return '—';
+      if (Math.abs(n) >= 1000) return num(n, 1);
+      if (Math.abs(n) >= 1) return num(n, 3);
+      return num(n, 5);
+    }
+
+    function localTime(ts, withDate = true) {
+      if (!ts) return '—';
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return String(ts);
+      const options = withDate
+        ? { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }
+        : { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false };
+      return d.toLocaleString('zh-CN', options);
+    }
+
+    function utcTime(ts) {
+      if (!ts) return '—';
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return String(ts);
+      return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+    }
+
+    function ago(seconds) {
+      const s = Number(seconds);
+      if (!Number.isFinite(s)) return '—';
+      if (s < 0) return '刚刚';
+      if (s < 60) return Math.round(s) + 's 前';
+      if (s < 3600) return Math.round(s / 60) + 'm 前';
+      return (s / 3600).toFixed(1) + 'h 前';
+    }
+
+    function countdown(ms) {
+      if (!Number.isFinite(ms)) return '—';
+      if (ms <= 0) return '00:00';
+      const total = Math.ceil(ms / 1000);
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+    }
+
+    function statusBadge(status) {
+      const map = {
+        running: ['running', 'RUNNING'],
+        offline: ['offline', 'OFFLINE'],
+        halted: ['halted', 'HALTED'],
+        kill_switch: ['kill_switch', 'KILL SWITCH'],
+      };
+      const [cls, label] = map[status] || ['offline', String(status || 'UNKNOWN').toUpperCase()];
+      return `<span class="badge ${cls}" id="runnerBadge">${label}</span>`;
+    }
+
+    function sideSpan(side) {
+      const s = String(side || '').toUpperCase();
+      const cls = s === 'BUY' ? 'side-buy' : s === 'SELL' ? 'side-sell' : 'muted';
+      return `<span class="${cls}">${esc(s || '—')}</span>`;
+    }
+
+    function statusTag(status) {
+      const s = String(status || '').toLowerCase();
+      if (['filled', 'ok', 'success'].includes(s)) return `<span class="tag ok">${esc(String(status).toUpperCase())}</span>`;
+      if (['error', 'rejected', 'canceled', 'cancelled', 'expired'].includes(s)) return `<span class="tag bad">${esc(String(status).toUpperCase())}</span>`;
+      if (['existing', 'partial', 'partially_filled', 'new'].includes(s)) return `<span class="tag warn">${esc(String(status).toUpperCase())}</span>`;
+      return `<span class="tag">${esc(String(status || '—').toUpperCase())}</span>`;
+    }
+
+    function metaItem(label, value, cls = '') {
+      return `<div class="item"><div class="k">${esc(label)}</div><div class="v ${cls}">${value}</div></div>`;
+    }
+
+    function balanceRow(asset, amount, extra = '') {
+      return `<div class="balance-row"><span class="asset">${esc(asset)}</span><span class="amount">${esc(amount)} ${extra}</span></div>`;
+    }
+
+    function renderKpis(d) {
+      const a = d.account || {};
+      const f = a.futures || {};
+      const s = d.strategy || {};
+      const r = d.runner || {};
+      const cards = [
+        { label: '策略权益', value: usd(a.strategy_equity), sub: `账户总资产 ${usd(a.account_equity)}` },
+        { label: '当日 PnL', value: signedUsd(r.day_pnl), sub: `${signedPct(r.day_pnl_pct)} · 起始 ${usd(r.day_start_equity)}`, cls: r.day_pnl >= 0 ? 'pos' : 'neg' },
+        { label: 'Futures 权益', value: usd(f.equity), sub: `可用 ${usd(f.available)} · 钱包 ${usd(f.wallet)}` },
+        { label: '未实现 PnL', value: signedUsd(f.unrealized_pnl), sub: `初始保证金 ${usd(f.initial_margin)}`, cls: f.unrealized_pnl >= 0 ? 'pos' : 'neg' },
+        { label: '保证金占用', value: pct(f.margin_ratio), sub: `上限 ${pct(d.config?.max_margin_usage, 0)} · 维持 ${usd(f.maint_margin)}`, cls: f.margin_ratio > 0.85 ? 'warn' : '' },
+        { label: '事件预算', value: usd(s.event_budget_effective), sub: `理论 ${usd(s.event_budget_desired)} · 已用 ${usd(s.event_target_notional)}` },
+        { label: 'Carry 空头名义', value: usd(s.carry_short_notional), sub: `目标总名义 ${usd(s.target_gross_notional)} · 预计保证金 ${usd(s.expected_margin)}` },
+        { label: '回撤 / 峰值', value: signedPct(r.drawdown_from_peak_pct), sub: `峰值策略权益 ${usd(r.peak_equity)}`, cls: (r.drawdown_from_peak_pct || 0) < 0 ? 'neg' : '' },
+      ];
+      $('kpiGrid').innerHTML = cards.map((c) => `
+        <div class="kpi">
+          <div class="label">${esc(c.label)}</div>
+          <div class="value ${c.cls || ''}">${c.value}</div>
+          <div class="sub" title="${esc(c.sub)}">${esc(c.sub)}</div>
+        </div>`).join('');
+    }
+
+    function renderSpot(spot) {
+      const balances = spot.balances || {};
+      const rows = Object.keys(balances).map((asset) => {
+        const value = balances[asset];
+        return `<div class="balance-row"><span class="asset">${esc(asset)}</span><span class="amount">${esc(qty(value))}</span></div>`;
+      }).join('');
+      const other = spot.other_assets || {};
+      $('spotCard').innerHTML = `
+        ${rows || '<div class="empty">No spot balances</div>'}
+        <div class="kv" style="margin-top: 10px">
+          ${metaItem('Spot 权益', usd(spot.equity))}
+          ${metaItem('计入策略 / 闲置', `${usd(spot.managed)} / <span class="muted">${usd(spot.idle)}</span>`)}
+        </div>
+        ${other.count ? `<div class="note">其他资产：${esc(other.summary)}</div>` : ''}
+      `;
+    }
+
+    function renderFutures(futures) {
+      const marginPct = Math.max(0, Math.min(1, Number(futures.margin_ratio) || 0));
+      const funding = futures.funding || {};
+      const fundingRows = Object.keys(funding).map((symbol) => {
+        const item = funding[symbol] || {};
+        const rate = Number(item.last_funding);
+        const cls = rate > 0 ? 'pos' : rate < 0 ? 'neg' : '';
+        return `<div class="funding-row">
+          <div><span class="sym">${esc(symbol)}</span> <span class="meta">mark ${price(item.mark)}</span></div>
+          <div><span class="meta">last funding</span> <span class="${cls} mono">${Number.isFinite(rate) ? (rate * 100).toFixed(4) + '%' : '—'}</span>
+          <span class="meta">· next ${esc(localTime(item.next_funding))}</span>
+          <span class="meta" id="funding-${esc(symbol)}"></span></div>
+        </div>`;
+      }).join('');
+      $('futuresCard').innerHTML = `
+        <div class="kv three">
+          ${metaItem('Wallet', usd(futures.wallet))}
+          ${metaItem('Equity', usd(futures.equity))}
+          ${metaItem('Available', usd(futures.available))}
+          ${metaItem('Unrealized PnL', signedUsd(futures.unrealized_pnl), futures.unrealized_pnl >= 0 ? 'pos' : 'neg')}
+          ${metaItem('Initial Margin', usd(futures.initial_margin))}
+          ${metaItem('Maint Margin', usd(futures.maint_margin))}
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-top:12px; font-size:11px; color:var(--muted)">
+          <span>Margin usage</span><span class="mono">${pct(futures.margin_ratio)}</span>
+        </div>
+        <div class="progress ${marginPct > 0.85 ? 'danger' : ''}"><i style="width:${Math.round(marginPct * 100)}%"></i></div>
+        <div style="margin-top:12px">${fundingRows || '<div class="empty">No funding data</div>'}</div>
+        <div class="note">Open futures orders: <strong>${futures.open_orders_count ?? 0}</strong>${futures.open_orders_count ? ' · 见下方订单/成交；当前策略仅用市价单，正常应为 0' : ''}</div>
+      `;
+    }
+
+    function renderPositions(positions) {
+      const body = $('positionsBody');
+      if (!positions || !positions.length) {
+        body.innerHTML = '<tr><td colspan="14"><div class="empty">当前没有持仓</div></td></tr>';
+        return;
+      }
+      body.innerHTML = positions.map((p) => {
+        const deltaClass = Math.abs(p.net_delta) < 1e-9 ? 'muted' : (p.net_delta > 0 ? 'pos' : 'neg');
+        const statusClass = p.status === 'carry' ? 'blue' : p.status === 'event' ? 'purple' : p.status === 'carry+event' ? 'warn' : 'bad';
+        return `<tr>
+          <td><strong>${esc(p.symbol)}</strong></td>
+          <td><span class="tag ${statusClass}">${esc(p.status)}</span></td>
+          <td class="num">${qty(p.spot_qty)}</td>
+          <td class="num">${usd(p.spot_value)}</td>
+          <td class="num ${p.futures_qty < 0 ? 'neg' : p.futures_qty > 0 ? 'pos' : ''}">${qty(p.futures_qty)}</td>
+          <td class="num">${price(p.entry_price)}</td>
+          <td class="num">${price(p.mark_price)}</td>
+          <td class="num ${p.unrealized_pnl >= 0 ? 'pos' : 'neg'}">${signedUsd(p.unrealized_pnl)}</td>
+          <td class="num">${usd(p.futures_notional)}</td>
+          <td class="num">${p.leverage ? p.leverage + 'x' : '—'}</td>
+          <td class="num">${price(p.liquidation_price)}</td>
+          <td class="num ${deltaClass}">${qty(p.net_delta)}</td>
+          <td class="num muted">${p.carry_qty ? qty(p.carry_qty) : '—'}</td>
+          <td class="num muted">${p.event_qty ? qty(p.event_qty) : '—'}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function renderStrategy(d) {
+      const s = d.strategy || {};
+      const c = d.config || {};
+      const carry = Object.keys(s.carry_qty || {}).map((k) => `${k}=${qty(s.carry_qty[k])}`).join(' · ') || '—';
+      const eventQty = Object.keys(s.event_qty || {}).map((k) => `${k}=${qty(s.event_qty[k])}`).join(' · ') || '无';
+      $('strategyCard').innerHTML = `
+        <div class="kv">
+          ${metaItem('Carry 目标 qty', carry || '—', 'small')}
+          ${metaItem('Event 目标 qty', eventQty, 'small')}
+          ${metaItem('Carry 空头名义', usd(s.carry_short_notional))}
+          ${metaItem('Event 目标名义', usd(s.event_target_notional))}
+          ${metaItem('Event 预算 (实际/理论)', `${usd(s.event_budget_effective)} / ${usd(s.event_budget_desired)}`)}
+          ${metaItem('Event 保证金容量', usd(s.event_margin_capacity))}
+          ${metaItem('目标总名义', usd(s.target_gross_notional))}
+          ${metaItem('预计初始保证金', usd(s.expected_margin))}
+        </div>
+        <div class="note">
+          配置：Carry <strong>${Math.round((c.carry_weight || 0) * 100)}%</strong> / Event <strong>${Math.round((c.event_weight || 0) * 100)}%</strong>
+          · carry gross <strong>${c.carry_gross}</strong> · leverage <strong>${c.leverage}x</strong>
+          · margin <strong>${Math.round((c.margin_fraction || 0) * 100)}%</strong> / cap <strong>${Math.round((c.max_margin_usage || 0) * 100)}%</strong>
+          · spot cap <strong>${c.spot_equity_cap ? usd(c.spot_equity_cap) : 'unset'}</strong>
+          · regime filter <strong>${esc(c.trend_filter)}</strong>
+        </div>
+        ${s.last_cycle && s.last_cycle.notes ? `<div class="note">最后 cycle notes：${esc(s.last_cycle.notes)}</div>` : ''}
+      `;
+    }
+
+    function renderRunner(d) {
+      const r = d.runner || {};
+      const regimeOk = r.trend_ok === true;
+      $('runnerCard').innerHTML = `
+        <div class="kv">
+          ${metaItem('Runner 状态', statusBadge(r.status).replace('id="runnerBadge"', ''))}
+          ${metaItem('最后 cycle', `${esc(localTime(r.last_cycle_ts))} <span class="muted small">(${esc(ago(r.last_cycle_age_seconds))})</span>`)}
+          ${metaItem('Last processed bar', esc(utcTime(r.last_processed_ts)), 'small')}
+          ${metaItem('Next bar close', esc(utcTime(r.next_bar_close)), 'small')}
+          ${metaItem('Event regime', regimeOk ? '<span class="tag ok">ON</span> BTC > EMA' : '<span class="tag warn">OFF</span> BTC < EMA2400', 'small')}
+          ${metaItem('Selection', `${esc(r.selection_ts ? localTime(r.selection_ts) : '—')} <span class="muted small">(${esc(r.selection_trend_filter || '—')})</span>`, 'small')}
+          ${metaItem('Halted / needs flatten', `${r.halted ? 'YES' : 'no'} / ${r.needs_flatten ? 'YES' : 'no'}`, r.halted ? 'neg' : '')}
+          ${metaItem('Kill switch', r.kill_switch ? '<span class="tag bad">ACTIVE</span>' : '<span class="tag ok">clear</span>', 'small')}
+          ${metaItem('Day start / peak', `${usd(r.day_start_equity)} / ${usd(r.peak_equity)}`, 'small')}
+        </div>
+        ${r.halt_reason ? `<div class="note neg">Halt reason: ${esc(r.halt_reason)}</div>` : ''}
+        ${r.last_note ? `<div class="note">Last note: ${esc(r.last_note)}</div>` : ''}
+      `;
+    }
+
+    function renderSelection(d) {
+      const items = (d.strategy && d.strategy.selection) || [];
+      const active = (d.strategy && d.strategy.last_cycle && d.strategy.last_cycle.active_counts) || {};
+      if (!items.length) {
+        $('selectionBody').innerHTML = '<tr><td colspan="8"><div class="empty">暂无选参（state 里还没有 selection）</div></td></tr>';
+        return;
+      }
+      $('selectionBody').innerHTML = items.map((item, idx) => `<tr>
+        <td class="muted">${idx + 1}</td>
+        <td class="mono">${esc(item.key)}</td>
+        <td class="num">${esc(item.window)}h</td>
+        <td class="num">${(Number(item.threshold) * 100).toFixed(1)}%</td>
+        <td class="num">${esc(item.hold)}h</td>
+        <td class="num">${Math.round(Number(item.cap) * 100)}%</td>
+        <td class="num ${Number(item.val_sharpe) >= 0 ? 'pos' : 'neg'}">${Number(item.val_sharpe || 0).toFixed(2)}</td>
+        <td class="num">${active[item.key] ?? 0}</td>
+      </tr>`).join('');
+    }
+
+    function renderEvents(d) {
+      const items = (d.strategy && d.strategy.event_entries) || [];
+      $('eventMeta').textContent = `${items.filter((i) => i.active).length} active / ${items.length} total`;
+      if (!items.length) {
+        $('eventsBody').innerHTML = '<tr><td colspan="6"><div class="empty">当前没有事件持仓（regime 关闭或没有触发）</div></td></tr>';
+        return;
+      }
+      $('eventsBody').innerHTML = items.map((item) => `<tr>
+        <td class="mono">${esc(item.config_key)}</td>
+        <td><strong>${esc(item.symbol)}</strong></td>
+        <td title="${esc(utcTime(item.entry_ts))}">${esc(localTime(item.entry_ts))}</td>
+        <td title="${esc(utcTime(item.expiry_ts))}">${esc(localTime(item.expiry_ts))}</td>
+        <td class="num">${esc(item.hold_hours)}h</td>
+        <td>${item.active ? '<span class="tag ok">ACTIVE</span>' : '<span class="tag">EXPIRED</span>'}</td>
+      </tr>`).join('');
+    }
+
+    function renderJournalEvents(d) {
+      const items = d.journal_events || [];
+      if (!items.length) {
+        $('journalBody').innerHTML = '<tr><td colspan="3"><div class="empty">暂无 journal 事件</div></td></tr>';
+        return;
+      }
+      $('journalBody').innerHTML = items.map((item) => {
+        const cls = /error|halt|flatten/.test(item.event) ? 'bad' : /event|carry|selection/.test(item.event) ? 'blue' : '';
+        return `<tr>
+          <td title="${esc(utcTime(item.ts))}">${esc(localTime(item.ts))}</td>
+          <td><span class="tag ${cls}">${esc(item.event)}</span></td>
+          <td class="small" style="white-space:normal; max-width:520px; color:var(--muted)">${esc(item.summary)}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function renderEquityChart(points) {
+      const el = $('equityChart');
+      if (!points || !points.length) {
+        $('equityMeta').textContent = '等待首个 cycle';
+        el.innerHTML = '<div class="empty">还没有 cycle 记录；runner 完成第一根新 bar 后会开始累积净值曲线。</div>';
+        return;
+      }
+      const last = points[points.length - 1];
+      if (points.length < 2) {
+        $('equityMeta').textContent = `当前 ${usd(last.total_equity)} · 已记录 1 个 bar`;
+        el.innerHTML = `<div class="empty">净值曲线将在下一根 bar 收盘后开始累积。当前策略权益：<strong class="mono">${usd(last.total_equity)}</strong>（bar ${esc(last.bar || '')}）</div>`;
+        return;
+      }
+      const w = 1000, h = 260, padL = 64, padR = 20, padT = 18, padB = 30;
+      const values = points.map((p) => Number(p.total_equity) || 0);
+      let min = Math.min(...values), max = Math.max(...values);
+      if (max === min) { max += 1; min -= 1; }
+      const span = max - min;
+      min -= span * 0.12;
+      max += span * 0.12;
+      const x = (i) => padL + (i / (points.length - 1)) * (w - padL - padR);
+      const y = (v) => padT + (1 - (v - min) / (max - min)) * (h - padT - padB);
+      const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(Number(p.total_equity)).toFixed(1)}`).join(' ');
+      const area = `${line} L${x(points.length - 1).toFixed(1)},${h - padB} L${padL},${h - padB} Z`;
+      const gridLines = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+        const yy = padT + f * (h - padT - padB);
+        const val = max - f * (max - min);
+        return `<line class="grid-line" x1="${padL}" y1="${yy.toFixed(1)}" x2="${w - padR}" y2="${yy.toFixed(1)}"/>
+                <text class="axis-text" x="${padL - 8}" y="${(yy + 3).toFixed(1)}" text-anchor="end">${usd(val, 0)}</text>`;
+      }).join('');
+      const dots = points.map((p, i) => `<circle class="dot" cx="${x(i).toFixed(1)}" cy="${y(Number(p.total_equity)).toFixed(1)}" r="3"><title>${esc(utcTime(p.ts))} · ${usd(p.total_equity)}</title></circle>`).join('');
+      const first = points[0], lastPoint = points[points.length - 1];
+      const change = first.total_equity ? (lastPoint.total_equity / first.total_equity - 1) : 0;
+      $('equityMeta').textContent = `${points.length} 个 bar · ${signedPct(change)} · 当前 ${usd(lastPoint.total_equity)}`;
+      el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="strategy equity curve">
+        <defs><linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="rgba(98,168,255,0.28)"/>
+          <stop offset="100%" stop-color="rgba(98,168,255,0)"/>
+        </linearGradient></defs>
+        ${gridLines}
+        <path class="area" d="${area}"/>
+        <path class="line" d="${line}"/>
+        ${dots}
+        <text class="axis-text" x="${padL}" y="${h - 8}">${esc(localTime(first.ts))}</text>
+        <text class="axis-text" x="${w - padR}" y="${h - 8}" text-anchor="end">${esc(localTime(lastPoint.ts))}</text>
+      </svg>`;
+    }
+
+    function filteredRows(rows, fields) {
+      const q = state.search.trim().toLowerCase();
+      if (!q) return rows;
+      return rows.filter((row) => fields.some((field) => String(row[field] ?? '').toLowerCase().includes(q)));
+    }
+
+    function renderOrders(d) {
+      const tab = state.tab;
+      const orders = d.orders || {};
+      const journal = filteredRows(orders.journal || [], ['symbol', 'side', 'venue', 'client_order_id', 'status', 'event', 'purpose']);
+      const futures = filteredRows(orders.futures_fills || [], ['symbol', 'side', 'order_id', 'commission_asset']);
+      const spot = filteredRows(orders.spot_fills || [], ['symbol', 'side', 'order_id', 'commission_asset']);
+      document.querySelectorAll('#orderTabs .tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tab));
+      document.querySelectorAll('#orderTabs .tab-btn').forEach((btn) => {
+        const count = btn.dataset.tab === 'journal' ? (orders.journal || []).length
+          : btn.dataset.tab === 'futures' ? (orders.futures_fills || []).length
+          : (orders.spot_fills || []).length;
+        const base = btn.dataset.tab === 'journal' ? '策略订单' : btn.dataset.tab === 'futures' ? 'Futures 成交' : 'Spot 成交';
+        btn.textContent = `${base} (${count})`;
+      });
+      if (tab === 'journal') {
+        $('ordersHead').innerHTML = '<tr><th>Time</th><th>Event</th><th>Status</th><th>Venue</th><th>Symbol</th><th>Side</th><th>Purpose</th><th class="num">Qty</th><th class="num">Avg Price</th><th class="num">Executed</th><th>Client Order ID</th><th>Error</th></tr>';
+        $('orderCount').textContent = `${journal.length} / ${(orders.journal || []).length} 条策略订单`;
+        $('ordersBody').innerHTML = journal.length ? journal.map((o) => {
+          const evt = o.event || '';
+          const tagCls = evt === 'order_error' || evt === 'order_lookup_error' ? 'bad' : evt === 'order_exists' ? 'warn' : 'blue';
+          const avg = o.avg_price && o.avg_price > 0 ? price(o.avg_price) : '—';
+          const status = o.status || (evt === 'order_error' ? 'ERROR' : '—');
+          return `<tr>
+            <td title="${esc(utcTime(o.ts))}">${esc(localTime(o.ts))}</td>
+            <td><span class="tag ${tagCls}">${esc(evt.replace('order_', '') || 'order')}</span></td>
+            <td>${statusTag(o.status || (evt === 'order_error' ? 'error' : evt === 'order_exists' ? 'existing' : '—'))}</td>
+            <td>${esc(o.venue || '—')}</td>
+            <td><strong>${esc(o.symbol || '—')}</strong></td>
+            <td>${sideSpan(o.side)}</td>
+            <td>${esc(o.purpose || '—')}</td>
+            <td class="num">${o.qty === null || o.qty === undefined ? '—' : qty(o.qty)}</td>
+            <td class="num">${avg}</td>
+            <td class="num">${o.executed_quantity === null || o.executed_quantity === undefined ? '—' : qty(o.executed_quantity)}</td>
+            <td class="mono">${esc(o.client_order_id || '—')}</td>
+            <td class="err">${esc(o.error || '')}${o.code ? ` (${esc(o.code)})` : ''}</td>
+          </tr>`;
+        }).join('') : '<tr><td colspan="12"><div class="empty">暂无策略订单</div></td></tr>';
+        return;
+      }
+      if (tab === 'futures') {
+        $('ordersHead').innerHTML = '<tr><th>Time</th><th>Symbol</th><th>Side</th><th class="num">Price</th><th class="num">Qty</th><th class="num">Quote</th><th class="num">Fee</th><th class="num">Realized PnL</th><th>Order ID</th></tr>';
+        $('orderCount').textContent = `${futures.length} / ${(orders.futures_fills || []).length} 条 futures fills`;
+        $('ordersBody').innerHTML = futures.length ? futures.map((f) => `<tr>
+          <td title="${esc(utcTime(f.ts))}">${esc(localTime(f.ts))}</td>
+          <td><strong>${esc(f.symbol)}</strong></td>
+          <td>${sideSpan(f.side)}</td>
+          <td class="num">${price(f.price)}</td>
+          <td class="num">${qty(f.qty)}</td>
+          <td class="num">${usd(f.quote_qty)}</td>
+          <td class="num">${num(f.commission, 4)} ${esc(f.commission_asset || '')}</td>
+          <td class="num ${f.realized_pnl >= 0 ? 'pos' : 'neg'}">${signedUsd(f.realized_pnl)}</td>
+          <td class="mono">${esc(f.order_id)}</td>
+        </tr>`).join('') : '<tr><td colspan="9"><div class="empty">暂无 futures 成交</div></td></tr>';
+        return;
+      }
+      $('ordersHead').innerHTML = '<tr><th>Time</th><th>Symbol</th><th>Side</th><th class="num">Price</th><th class="num">Qty</th><th class="num">Quote</th><th class="num">Fee</th><th>Order ID</th></tr>';
+      $('orderCount').textContent = `${spot.length} / ${(orders.spot_fills || []).length} 条 spot fills`;
+      $('ordersBody').innerHTML = spot.length ? spot.map((f) => `<tr>
+        <td title="${esc(utcTime(f.ts))}">${esc(localTime(f.ts))}</td>
+        <td><strong>${esc(f.symbol)}</strong></td>
+        <td>${sideSpan(f.side)}</td>
+        <td class="num">${price(f.price)}</td>
+        <td class="num">${qty(f.qty)}</td>
+        <td class="num">${usd(f.quote_qty)}</td>
+        <td class="num">${num(f.commission, 4)} ${esc(f.commission_asset || '')}</td>
+        <td class="mono">${esc(f.order_id)}</td>
+      </tr>`).join('') : '<tr><td colspan="8"><div class="empty">暂无 spot 成交</div></td></tr>';
+    }
+
+    function render(data) {
+      state.data = data;
+      $('loadingState').style.display = 'none';
+      const r = data.runner || {};
+      const a = data.account || {};
+      $('subtitle').textContent = `Binance ${String(data.mode || '').toUpperCase()} · ${data.interval || '1h'} · read-only`;
+      $('modeBadge').textContent = String(data.mode || 'TESTNET').toUpperCase();
+      $('regimeBadge').className = 'badge ' + (r.trend_ok === true ? 'on' : 'off');
+      $('regimeBadge').textContent = r.trend_ok === true ? 'REGIME ON' : 'REGIME OFF';
+      $('killBadge').style.display = r.kill_switch ? '' : 'none';
+      const runnerBadgeOuter = statusBadge(r.status);
+      document.querySelectorAll('.top-right #runnerBadge').forEach((el) => el.remove());
+      $('modeBadge').insertAdjacentHTML('afterend', runnerBadgeOuter);
+      $('lastUpdated').textContent = localTime(data.generated_at);
+      $('lastUpdated').title = utcTime(data.generated_at);
+      $('nextBarMeta').textContent = localTime(r.next_bar_close);
+      $('nextBarMeta').title = utcTime(r.next_bar_close);
+      $('lastCycleMeta').textContent = r.last_cycle_ts ? `${localTime(r.last_cycle_ts)} (${ago(r.last_cycle_age_seconds)})` : '—';
+      $('lastCycleMeta').title = utcTime(r.last_cycle_ts);
+      $('refreshCountdown').textContent = state.auto ? countdown(Math.max(0, state.nextFetchAt - Date.now())) : '已暂停';
+      renderKpis(data);
+      renderSpot(a.spot || {});
+      renderFutures(a.futures || {});
+      renderPositions(data.positions || []);
+      renderStrategy(data);
+      renderRunner(data);
+      renderSelection(data);
+      renderEvents(data);
+      renderJournalEvents(data);
+      renderEquityChart(data.equity_history || []);
+      renderOrders(data);
+      renderErrors(data.errors || []);
+    }
+
+    function renderErrors(errors) {
+      const list = [];
+      if (state.lastError) list.push(state.lastError);
+      if (errors && errors.length) list.push(...errors);
+      const unique = [...new Set(list)];
+      const banner = $('errorBanner');
+      if (!unique.length) {
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+        return;
+      }
+      banner.classList.remove('hidden');
+      banner.innerHTML = `<strong>⚠ 数据源错误</strong><div>${unique.map((item) => `<div>${esc(item)}</div>`).join('')}</div>`;
+    }
+
+    async function refresh(force = false) {
+      if (state.loading) return;
+      state.loading = true;
+      try {
+        const response = await fetch(`/api/snapshot${force ? '?force=1' : ''}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        state.lastError = null;
+        render(data);
+      } catch (error) {
+        state.lastError = `加载快照失败: ${error.message || error}`;
+        $('loadingState').style.display = 'none';
+        renderErrors(state.data ? state.data.errors || [] : []);
+      } finally {
+        state.loading = false;
+        state.nextFetchAt = Date.now() + REFRESH_MS;
+        $('refreshCountdown').textContent = state.auto ? countdown(REFRESH_MS) : '已暂停';
+      }
+    }
+
+    function updateCountdowns() {
+      const now = Date.now();
+      if (state.auto) {
+        const remaining = Math.max(0, state.nextFetchAt - now);
+        $('refreshCountdown').textContent = countdown(remaining);
+        if (remaining <= 0) refresh();
+      }
+      const data = state.data;
+      if (!data) return;
+      const nextBar = data.runner && data.runner.next_bar_close ? new Date(data.runner.next_bar_close).getTime() : null;
+      if (nextBar) {
+        const el = document.querySelector('#nextBarMeta');
+        const cd = countdown(nextBar - now);
+        if (el) el.textContent = `${localTime(data.runner.next_bar_close)} (${cd})`;
+      }
+      const funding = (data.account && data.account.futures && data.account.futures.funding) || {};
+      Object.keys(funding).forEach((symbol) => {
+        const item = funding[symbol] || {};
+        const el = document.getElementById(`funding-${symbol}`);
+        if (!el) return;
+        const target = item.next_funding_ms ? new Date(Number(item.next_funding_ms)).getTime() : null;
+        el.textContent = target ? `· 结算 ${countdown(target - now)}` : '';
+      });
+    }
+
+    $('autoToggle').addEventListener('change', (event) => {
+      state.auto = event.target.checked;
+      if (state.auto) {
+        state.nextFetchAt = Date.now() + 500;
+        refresh();
+      } else {
+        $('refreshCountdown').textContent = '已暂停';
+      }
+    });
+    $('refreshBtn').addEventListener('click', () => refresh(true));
+    $('orderSearch').addEventListener('input', (event) => {
+      state.search = event.target.value || '';
+      if (state.data) renderOrders(state.data);
+    });
+    document.querySelectorAll('#orderTabs .tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab;
+        if (state.data) renderOrders(state.data);
+      });
+    });
+    setInterval(updateCountdowns, 1000);
+    refresh();
+  </script>
+</body>
+</html>

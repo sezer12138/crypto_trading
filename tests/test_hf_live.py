@@ -1,5 +1,6 @@
 """End-to-end tests for the HF testnet engine using fake spot/futures venues."""
 
+import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -678,3 +679,159 @@ def test_hf_cli_once_and_flatten_reset(tmp_path, monkeypatch):
     assert not Path(tmp_path / "state.json").exists()
     assert Path(tmp_path / "state.json.bak").exists()
     monkeypatch.setattr(engine_module, "utc_now", real_now)
+
+
+def test_dashboard_snapshot_from_fake_venues(tmp_path):
+    from hf.live.dashboard import DashboardService
+
+    engine, spot, futures, store, state, now, closes = _engine(tmp_path)
+    engine.run_once(now)
+    state.last_cycle_ts = datetime.now(timezone.utc).isoformat()
+    save_state(Path(tmp_path / "state.json"), state)
+    service = DashboardService(engine.config, spot, futures, cache_seconds=0, fills_cache_seconds=0)
+    snapshot = service.build_snapshot(force=True)
+
+    assert snapshot["errors"] == []
+    assert snapshot["runner"]["status"] == "running"
+    assert snapshot["runner"]["last_processed_ts"] is not None
+    assert snapshot["account"]["strategy_equity"] == pytest.approx(10_000.0, rel=2e-3)
+    assert snapshot["account"]["spot"]["managed"] == pytest.approx(6_000.0, rel=2e-3)
+    symbols = {row["symbol"] for row in snapshot["positions"]}
+    assert {"BTCUSDT", "ETHUSDT", "SOLUSDT"} <= symbols
+    btc = next(row for row in snapshot["positions"] if row["symbol"] == "BTCUSDT")
+    assert btc["status"] == "carry"
+    assert btc["net_delta"] == pytest.approx(0.0, abs=1e-6)
+    sol = next(row for row in snapshot["positions"] if row["symbol"] == "SOLUSDT")
+    assert sol["status"] == "event"
+    assert sol["futures_qty"] == pytest.approx(150.0)
+    assert len(snapshot["orders"]["journal"]) >= 5
+    assert len(snapshot["equity_history"]) == 1
+    assert snapshot["strategy"]["carry_qty"]["BTCUSDT"] == pytest.approx(state.carry_qty["BTCUSDT"])
+    assert snapshot["strategy"]["event_budget_desired"] == pytest.approx(3_000.0)
+    assert snapshot["runner"]["day_pnl"] == pytest.approx(0.0, abs=50.0)
+
+
+def test_dashboard_summarizes_journal_orders_cycles_and_events():
+    from hf.live.dashboard import summarize_journal
+
+    records = [
+        {
+            "ts": "2026-12-15T14:00:00+00:00",
+            "event": "order",
+            "venue": "futures",
+            "symbol": "BTCUSDT",
+            "side": "SELL",
+            "purpose": "n",
+            "requested_quantity": 0.1,
+            "executed_quantity": 0.1,
+            "avg_price": 0.0,
+            "status": "FILLED",
+            "client_order_id": "cid-1",
+        },
+        {
+            "ts": "2026-12-15T14:01:00+00:00",
+            "event": "order_error",
+            "venue": "futures",
+            "symbol": "ETHUSDT",
+            "side": "SELL",
+            "error": "margin",
+            "code": -2019,
+            "client_order_id": "cid-2",
+        },
+        {
+            "ts": "2026-12-15T14:02:00+00:00",
+            "event": "carry_plan",
+            "desired_total": 100.0,
+            "carry_total": 100.0,
+            "qty": {"BTCUSDT": 0.1},
+        },
+        {
+            "ts": "2026-12-15T14:03:00+00:00",
+            "event": "cycle",
+            "bar": "2026-12-15 13:00:00+00:00",
+            "total_equity": 21000.0,
+            "spot_equity": 59000.0,
+            "futures_equity": 5000.0,
+            "margin_ratio": 0.49,
+            "trend_ok": False,
+        },
+    ]
+    summary = summarize_journal(records)
+    assert len(summary["orders"]) == 2
+    assert summary["orders"][0]["ts"] == "2026-12-15T14:01:00+00:00"
+    assert summary["orders"][0]["event"] == "order_error"
+    assert summary["orders"][0]["code"] == -2019
+    assert summary["orders"][1]["client_order_id"] == "cid-1"
+    assert summary["orders"][1]["avg_price"] == pytest.approx(0.0)
+    assert len(summary["cycles"]) == 1
+    assert summary["last_cycle"]["trend_ok"] is False
+    assert summary["last_cycle"]["total_equity"] == pytest.approx(21000.0)
+    event_names = [item["event"] for item in summary["events"]]
+    assert "carry_plan" in event_names
+    assert "cycle" not in event_names
+
+
+def test_dashboard_enriches_missing_futures_order_price(tmp_path):
+    from hf.live.dashboard import DashboardService
+
+    engine, spot, futures, store, state, now, closes = _engine(tmp_path)
+    record = {
+        "ts": "2026-12-15T14:00:00+00:00",
+        "event": "order",
+        "venue": "futures",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "purpose": "n",
+        "requested_quantity": 0.1,
+        "executed_quantity": 0.1,
+        "avg_price": 0.0,
+        "status": "FILLED",
+        "client_order_id": "cid-enrich",
+    }
+    Path(tmp_path / "journal.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    futures.orders["cid-enrich"] = OrderResult(
+        order_id="o-1",
+        client_order_id="cid-enrich",
+        status="FILLED",
+        executed_qty=0.1,
+        avg_price=123.45,
+        raw={},
+    )
+    save_state(Path(tmp_path / "state.json"), state)
+    service = DashboardService(engine.config, spot, futures, cache_seconds=0, fills_cache_seconds=0)
+    snapshot = service.build_snapshot(force=True)
+    order = snapshot["orders"]["journal"][0]
+    assert order["avg_price"] == pytest.approx(123.45)
+    assert order["executed_quantity"] == pytest.approx(0.1)
+
+
+def test_dashboard_http_endpoints(tmp_path):
+    import threading
+    import urllib.request
+
+    from hf.live.dashboard import DashboardService, create_server
+
+    engine, spot, futures, store, state, now, closes = _engine(tmp_path)
+    engine.run_once(now)
+    state.last_cycle_ts = datetime.now(timezone.utc).isoformat()
+    save_state(Path(tmp_path / "state.json"), state)
+    service = DashboardService(engine.config, spot, futures, cache_seconds=0, fills_cache_seconds=0)
+    server = create_server(service, host="127.0.0.1", port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=10) as resp:
+            health = json.loads(resp.read().decode("utf-8"))
+        assert health["ok"] is True
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=10) as resp:
+            html = resp.read().decode("utf-8")
+        assert "Carry + Event Monitor" in html
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/snapshot", timeout=10) as resp:
+            snapshot = json.loads(resp.read().decode("utf-8"))
+        assert snapshot["runner"]["status"] == "running"
+        assert snapshot["positions"]
+        assert snapshot["orders"]["journal"]
+    finally:
+        server.shutdown()
+        server.server_close()

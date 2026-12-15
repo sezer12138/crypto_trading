@@ -799,6 +799,43 @@ class BinanceFuturesClient(ExchangeClient):
             )
         return balances
 
+    def get_position_details(
+        self, symbols: Optional[Iterable[str]] = None
+    ) -> Dict[str, Dict[str, Any]]:
+        """Return richer open-position fields from positionRisk (for dashboards)."""
+        wanted = None
+        if symbols is not None:
+            wanted = {str(item).upper() for item in symbols}
+        rows = self._fetch_position_risk()
+        details: Dict[str, Dict[str, Any]] = {}
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            symbol = str(row.get("symbol") or "").upper()
+            amount = _to_float(row.get("positionAmt"))
+            if not symbol or abs(amount) <= 0:
+                continue
+            if wanted is not None and symbol not in wanted:
+                continue
+            details[symbol] = {
+                "position_amt": amount,
+                "entry_price": _to_float(row.get("entryPrice")),
+                "mark_price": _to_float(row.get("markPrice")),
+                "unrealized_pnl": _to_float(
+                    row.get("unRealizedProfit", row.get("unrealizedProfit"))
+                ),
+                "leverage": _to_float(row.get("leverage")),
+                "liquidation_price": _to_float(row.get("liquidationPrice")),
+                "notional": _to_float(row.get("notional")),
+                "initial_margin": _to_float(
+                    row.get("positionInitialMargin", row.get("initialMargin"))
+                ),
+                "maint_margin": _to_float(row.get("maintenanceMargin", row.get("maintMargin"))),
+                "margin_type": row.get("marginType"),
+                "isolated": row.get("isolated"),
+            }
+        return details
+
     # ---------------------------------------------------------------- trading
     def place_market_order(self, request: OrderRequest) -> OrderResult:
         """Place a one-way USDⓈ-M market order and normalize the response.
