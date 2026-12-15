@@ -226,7 +226,7 @@ def _make_data():
     return index, closes, volumes
 
 
-def _engine(tmp_path: Path, *, extra_state: bool = False):
+def _engine(tmp_path: Path, *, extra_state: bool = False, spot_equity_cap=None):
     index, closes, volumes = _make_data()
     latest_ts = index[-1]
     config = HFLiveConfig(
@@ -236,6 +236,7 @@ def _engine(tmp_path: Path, *, extra_state: bool = False):
         carry_weight=0.70,
         event_weight=0.30,
         carry_gross=1.6667,
+        spot_equity_cap=spot_equity_cap,
         trend_filter="none",
         top_k=1,
         selection_refresh_days=30,
@@ -283,6 +284,8 @@ def test_config_validation_rejects_bad_weights():
         HFLiveConfig(carry_symbols=("BTCUSDT", "BTCUSDT")).validate()
     with pytest.raises(ValueError):
         HFLiveConfig(event_symbols=("SOLUSDT",), trend_filter="ema2400").validate()
+    with pytest.raises(ValueError):
+        HFLiveConfig(spot_equity_cap=0.0).validate()
 
 
 def test_engine_first_cycle_opens_carry_and_event(tmp_path):
@@ -444,6 +447,29 @@ def test_margin_priority_keeps_carry_and_scales_event(tmp_path):
     # No margin room remains for event risk.
     assert "SOLUSDT" not in futures.positions
     assert state.event_qty == {}
+
+
+def test_spot_equity_cap_enables_full_target_with_small_futures(tmp_path):
+    engine, spot, futures, store, state, now, closes = _engine(tmp_path, spot_equity_cap=16_000.0)
+    spot.free["USDT"] = 58_000.0
+    futures.wallet = 5_000.0
+    snapshot = engine.fetch_snapshot(now)
+    assert snapshot.spot_equity == pytest.approx(58_000.0)
+    assert snapshot.managed_spot_equity == pytest.approx(16_000.0)
+    assert snapshot.idle_spot_equity == pytest.approx(42_000.0)
+    assert snapshot.total_equity == pytest.approx(21_000.0)
+    assert snapshot.account_equity == pytest.approx(63_000.0)
+
+    engine.run_once(now)
+    # Full 70/30 at ~21k: per-leg carry = 0.7*21000*1.6667/2 = 12,250, split BTC/ETH.
+    assert abs(futures.positions["BTCUSDT"]["amt"]) * 100.0 == pytest.approx(6_125.0, rel=1e-2)
+    assert abs(futures.positions["ETHUSDT"]["amt"]) * 50.0 == pytest.approx(6_125.0, rel=1e-2)
+    # Event budget = 0.3*21000 = 6,300; SOL gets 0.5 weight -> 3,150 notional = 315 units.
+    assert futures.positions["SOLUSDT"]["amt"] == pytest.approx(315.0, rel=1e-2)
+    assert state.last_event_budget == pytest.approx(6_300.0, rel=1e-2)
+    # Spot only uses the managed part; the rest of the USDT stays idle.
+    assert spot.free["USDT"] > 40_000.0
+    assert abs(spot.free["BTC"]) * 100.0 == pytest.approx(6_125.0, rel=1e-2)
 
 
 def test_carry_requires_both_legs_above_minimums(tmp_path):

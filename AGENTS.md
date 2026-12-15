@@ -21,7 +21,7 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 424 tests passing (`pytest tests/ -q`).
+- Full test suite: 425 tests passing (`pytest tests/ -q`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 - Medium/high-frequency research lives in `src/hf/`; the current candidate is a 70% BTC+ETH
   delta-neutral carry + 30% walk-forward VWAP-dip event ensemble (report:
@@ -350,7 +350,8 @@ Four entry points:
   `scripts/run_hf_testnet.py` is the entry point; `HF_TESTNET_RUNBOOK.md` is the operator guide.
 - `config.py` — `HFLiveConfig` / `HFRiskConfig`; `config/hf_testnet.example.yaml` is the template
   (copy to gitignored `config/hf_testnet.yaml`). Defaults: 70/30, carry gross 1.6667, top-8
-  event configs, BTC 100d EMA filter, 5x leverage, 20% margin fraction, 75% max margin usage.
+  event configs, BTC 100d EMA filter, 5x leverage, 20% margin fraction, 75% max margin usage,
+  `spot_equity_cap` (caps managed spot equity; rest stays idle; ≈3.25× futures for full 70/30).
 - `binance_futures.py` — USDⓈ-M REST adapter: paginated klines, exchange filters, mark/funding,
   v3/v2 account with positionRisk fallback, market orders (one-way, reduce-only), order lookup,
   position mode, leverage.
@@ -361,7 +362,8 @@ Four entry points:
   rebalance, hourly event entries with held base quantities, missed-bar replay, net futures
   reconciliation (carry short + event long in one one-way position), spot/futures market orders
   with deterministic client order IDs, fail-closed order lookup, margin / daily-loss /
-  drawdown / kill-switch checks, flatten-with-verification and halt retry.
+  drawdown / kill-switch checks, managed-vs-idle spot equity, flatten-with-verification and
+  halt retry.
 - `state.py` — durable state (selection, event entries/quantities, carry quantities, risk
   anchors, halt and `needs_flatten`).
 - `cli.py` — `--check` (read-only plan), `--account`, `--once`, continuous run,

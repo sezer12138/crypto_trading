@@ -72,6 +72,10 @@ class HFLiveConfig:
     carry_weight: float = 0.70
     event_weight: float = 0.30
     carry_gross: float = 1.6667
+    # Maximum spot equity counted as strategy capital. None uses the full spot
+    # account. Set this to shrink the strategy proportionally when the futures
+    # wallet cannot support margin for the full spot balance.
+    spot_equity_cap: Optional[float] = None
 
     trend_filter: str = "ema2400"
     top_k: int = 8
@@ -149,6 +153,8 @@ class HFLiveConfig:
             raise ValueError("carry_weight + event_weight must equal 1.0")
         if self.carry_weight > 0 and self.carry_gross <= 0:
             raise ValueError("carry_gross must be positive")
+        if self.spot_equity_cap is not None and self.spot_equity_cap <= 0:
+            raise ValueError("spot_equity_cap must be positive when set")
         if self.carry_weight > 0 and len(self.carry_symbols) < 1:
             raise ValueError("carry requires at least one symbol")
         if self.top_k < 1:
@@ -207,6 +213,7 @@ def load_config(
         "carry_weight",
         "event_weight",
         "carry_gross",
+        "spot_equity_cap",
         "trend_filter",
         "top_k",
         "train_months",

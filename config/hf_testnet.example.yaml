@@ -19,6 +19,11 @@ carry_symbols:
   - BTCUSDT
   - ETHUSDT
 carry_gross: 1.6667      # 1.6667 = spot 0.833 + short perp 0.833 with 20% perp margin; 1.0 = no gross>1
+# Cap spot equity counted as strategy capital; the rest of the spot wallet stays idle.
+# With ~5,000 USDT futures and default 70/30, 16,000 gives full target at ~21k scale.
+# Rule of thumb for full 70/30: spot_equity_cap ≈ 3.25 * futures_equity (at 75% margin usage).
+# Set to null (or remove) to count the whole spot account.
+spot_equity_cap: 16000
 
 # Event sleeve: 20 liquid USDⓈ-M perps, VWAP-dip long-only ensemble.
 event_symbols:

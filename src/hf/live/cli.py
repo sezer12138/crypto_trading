@@ -81,6 +81,17 @@ def _summarize_other_assets(assets: Dict[str, float], limit: int = 6) -> str:
     return "; ".join(parts)
 
 
+def _suggested_spot_cap(config: HFLiveConfig, snapshot) -> Optional[float]:
+    """Approximate spot cap that lets the full target fit the current futures margin."""
+    risk_margin = config.margin_fraction * (
+        config.carry_weight * config.carry_gross / 2.0 + config.event_weight
+    )
+    if risk_margin <= 0 or snapshot.futures_equity <= 0:
+        return None
+    managed_total = config.max_margin_usage * snapshot.futures_equity / risk_margin
+    return max(0.0, managed_total - snapshot.futures_equity)
+
+
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="config/hf_testnet.yaml")
@@ -306,7 +317,10 @@ def run_check(config: HFLiveConfig, args: argparse.Namespace) -> None:
         f"halted={state.halted}{' (' + state.halt_reason + ')' if state.halted else ''}"
     )
     print("\n--- Accounts ---")
-    print(f"spot equity: {snapshot.spot_equity:,.2f} USDT")
+    print(
+        f"spot equity: {snapshot.spot_equity:,.2f} USDT | "
+        f"managed={snapshot.managed_spot_equity:,.2f} idle={snapshot.idle_spot_equity:,.2f}"
+    )
     print(
         "  balances: "
         + " ".join(
@@ -329,7 +343,11 @@ def run_check(config: HFLiveConfig, args: argparse.Namespace) -> None:
         f"  initial_margin={snapshot.futures_initial_margin:,.2f} "
         f"maint_margin={snapshot.futures_maint_margin:,.2f} margin_ratio={margin_ratio:.2%}"
     )
-    print(f"total equity: {snapshot.total_equity:,.2f} USDT")
+    print(
+        f"strategy equity: {snapshot.total_equity:,.2f} USDT "
+        f"(spot {snapshot.managed_spot_equity:,.2f} + futures {snapshot.futures_equity:,.2f}) | "
+        f"account total: {snapshot.account_equity:,.2f} USDT"
+    )
     print("positions:", json.dumps(snapshot.positions, default=str))
     print(
         "BTC/ETH funding:",
@@ -485,10 +503,29 @@ def run_check(config: HFLiveConfig, args: argparse.Namespace) -> None:
             f"futures available ({snapshot.futures_available:,.2f}) is tight vs expected margin "
             f"({plan.expected_margin:,.2f}); keep a buffer"
         )
+    suggested_cap = _suggested_spot_cap(config, snapshot)
+    if suggested_cap is not None and (
+        (carry_plan and carry_plan["scaled"])
+        or plan.event_budget < plan.event_budget_desired * 0.98
+    ):
+        if config.spot_equity_cap is None or abs(config.spot_equity_cap - suggested_cap) > max(
+            50.0, 0.02 * suggested_cap
+        ):
+            warnings.append(
+                f"with futures equity {snapshot.futures_equity:,.2f}, the full target fits with "
+                f"spot_equity_cap ≈ {suggested_cap:,.0f} (currently "
+                f"{config.spot_equity_cap if config.spot_equity_cap is not None else 'unset'})"
+            )
     if snapshot.other_spot_assets:
         warnings.append(
             _summarize_other_assets(snapshot.other_spot_assets)
             + " (not counted in equity or managed; convert to USDT manually if needed)"
+        )
+    if snapshot.idle_spot_equity > 0:
+        warnings.append(
+            f"spot_equity_cap={config.spot_equity_cap:,.2f} leaves "
+            f"{snapshot.idle_spot_equity:,.2f} spot equity idle (not counted in strategy equity "
+            "or managed by the bot)"
         )
     if config.event_weight > 0 and event_diag and not event_diag.get("trend_ok", False):
         warnings.append(
@@ -525,7 +562,10 @@ def print_account(config: HFLiveConfig, args: argparse.Namespace) -> None:
             for asset in ("USDT", *config.carry_symbols)
         )
     )
-    print(f"spot equity: {snapshot.spot_equity:,.2f}")
+    print(
+        f"spot equity: {snapshot.spot_equity:,.2f} | managed={snapshot.managed_spot_equity:,.2f} "
+        f"idle={snapshot.idle_spot_equity:,.2f}"
+    )
     if snapshot.other_spot_assets:
         print(f"other spot assets: {_summarize_other_assets(snapshot.other_spot_assets)}")
     print(
@@ -536,7 +576,10 @@ def print_account(config: HFLiveConfig, args: argparse.Namespace) -> None:
         f"margin: initial={snapshot.futures_initial_margin:,.2f} "
         f"maint={snapshot.futures_maint_margin:,.2f}"
     )
-    print(f"total equity: {snapshot.total_equity:,.2f}")
+    print(
+        f"strategy equity: {snapshot.total_equity:,.2f} (spot {snapshot.managed_spot_equity:,.2f} "
+        f"+ futures {snapshot.futures_equity:,.2f}) | account total: {snapshot.account_equity:,.2f}"
+    )
     print("futures positions:")
     if not snapshot.positions:
         print("  (none)")

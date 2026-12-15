@@ -106,6 +106,44 @@ What happens if the split is different:
   counts. A total equity of at least ~5,000–10,000 USDT is recommended for meaningful testnet
   behavior.
 
+### If the spot wallet is much larger than the futures wallet
+
+Spot and futures testnet wallets cannot be funded from each other, and futures testnet may have
+no visible faucet. Instead of adding funds, cap how much of the spot wallet is counted as
+strategy capital with `spot_equity_cap`:
+
+```yaml
+spot_equity_cap: 16000   # only 16,000 of spot equity counts; the rest stays idle
+```
+
+For the default 70/30 allocation (`carry_gross=1.6667`, `margin_fraction=0.20`,
+`max_margin_usage=0.75`), full sizing fits when:
+
+```text
+strategy equity E = spot_equity_cap + futures_equity
+futures margin    = 0.20 × (0.70×1.6667/2 + 0.30) × E ≈ 0.1767 × E  ≤ 0.75 × futures_equity
+=> spot_equity_cap ≈ 3.25 × futures_equity
+```
+
+Examples:
+
+| Futures USDT | Suggested `spot_equity_cap` | Strategy equity | Carry leg (each) | Event budget |
+|---:|---:|---:|---:|---:|
+| 5,000 | 16,000 | 21,000 | 12,250 | 6,300 |
+| 10,000 | 32,500 | 42,500 | 24,800 | 12,750 |
+| 15,000 | 48,750 | 63,750 | 37,200 | 19,125 |
+
+The idle spot balance (e.g. 43,448 USDT when spot is 59,448 and the cap is 16,000) is **not**
+counted in strategy equity, PnL, drawdown or margin checks and is not traded. `--check` and
+`--account` print `managed` vs `idle` spot equity and the resulting strategy equity separately
+from the account total. If `spot_equity_cap` is below the current spot BTC/ETH value, the bot
+may sell base assets to fit the cap; choose a cap above the base value you want to keep.
+
+On Binance Demo Trading the "Margin Balance" figure may also include USDC/BTC assets. This
+runner uses **USDT margin only** (one-way USDⓈ-M); USDC/BTC in the futures wallet are not
+counted as USDT margin unless you convert them to USDT or enable multi-asset mode (not assumed
+here). If you convert USDC to USDT, raise `spot_equity_cap` using the 3.25× rule above.
+
 Before the first trade, run the read-only check; it prints the required vs available capital
 and whether carry/event will be scaled:
 
@@ -270,7 +308,10 @@ The backtest is the reference for the strategy logic, but the testnet runner nec
    exchange and reflected in account equity.
 3. **Sizing**: the research assumes fixed weights on a single equity pool. The runner sizes from
    the actual spot and futures testnet wallets, caps spot by spot equity and futures by margin
-   usage, and may scale carry/event down. It uses base-quantity delta-neutral carry (long Q spot,
+   usage, and may scale carry/event down. `spot_equity_cap` optionally limits how much spot
+   equity is counted as strategy capital so a large spot wallet does not over-size against a
+   small futures wallet; the rest stays idle and outside risk/PnL. It uses base-quantity
+   delta-neutral carry (long Q spot,
    short Q perp) and rebalances monthly, whereas the backtest uses fixed weights. Carry has
    priority over event margin, and a carry symbol is skipped unless both legs clear exchange
    minimums.

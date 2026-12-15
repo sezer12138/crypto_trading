@@ -52,6 +52,8 @@ class AccountSnapshot:
     spot_total: Dict[str, float]
     spot_prices: Dict[str, float]
     spot_equity: float
+    managed_spot_equity: float
+    idle_spot_equity: float
     other_spot_assets: Dict[str, float]
     futures_wallet: float
     futures_equity: float
@@ -62,6 +64,7 @@ class AccountSnapshot:
     positions: Dict[str, Dict[str, float]]
     mark_prices: Dict[str, Dict[str, float]]
     total_equity: float
+    account_equity: float
 
     def to_dict(self) -> Dict[str, Any]:
         payload = asdict(self)
@@ -275,13 +278,20 @@ class HFLiveEngine:
         futures_unrealized = float(account.get("unrealized_pnl", 0.0) or 0.0)
         initial_margin = float(account.get("total_initial_margin", 0.0) or 0.0)
         maint_margin = float(account.get("total_maint_margin", 0.0) or 0.0)
-        total_equity = spot_equity + futures_equity
+        cap = self.config.spot_equity_cap
+        managed_spot_equity = min(spot_equity, float(cap)) if cap is not None else spot_equity
+        managed_spot_equity = max(0.0, managed_spot_equity)
+        idle_spot_equity = max(0.0, spot_equity - managed_spot_equity)
+        total_equity = managed_spot_equity + futures_equity
+        account_equity = spot_equity + futures_equity
         return AccountSnapshot(
             now=now,
             spot_free=spot_free,
             spot_total=spot_total,
             spot_prices=spot_prices,
             spot_equity=spot_equity,
+            managed_spot_equity=managed_spot_equity,
+            idle_spot_equity=idle_spot_equity,
             other_spot_assets=other_assets,
             futures_wallet=futures_wallet,
             futures_equity=futures_equity,
@@ -292,6 +302,7 @@ class HFLiveEngine:
             positions=positions,
             mark_prices=mark_prices,
             total_equity=total_equity,
+            account_equity=account_equity,
         )
 
     @staticmethod
@@ -381,7 +392,7 @@ class HFLiveEngine:
         usage = config.max_margin_usage
         desired_total = config.carry_weight * snapshot.total_equity * config.carry_gross / 2.0
         margin_cap = max(0.0, usage * snapshot.futures_equity) / margin if margin > 0 else 0.0
-        spot_cap = snapshot.spot_equity * 0.99
+        spot_cap = snapshot.managed_spot_equity * 0.99
         carry_total = max(0.0, min(desired_total, spot_cap, margin_cap))
         qty: Dict[str, float] = {}
         notes: List[str] = []
@@ -1409,6 +1420,9 @@ class HFLiveEngine:
             price_btc=self._mark_price(final_snapshot, "BTCUSDT"),
             total_equity=final_snapshot.total_equity,
             spot_equity=final_snapshot.spot_equity,
+            managed_spot_equity=final_snapshot.managed_spot_equity,
+            idle_spot_equity=final_snapshot.idle_spot_equity,
+            account_equity=final_snapshot.account_equity,
             futures_equity=final_snapshot.futures_equity,
             futures_available=final_snapshot.futures_available,
             margin_ratio=margin_ratio,
