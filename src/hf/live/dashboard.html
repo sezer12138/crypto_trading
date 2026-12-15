@@ -201,9 +201,29 @@
     .mono { font-family: var(--mono); }
     .small { font-size: 11px; }
     .nowrap { white-space: nowrap; }
+    .market-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
+    .market-sub { font-size: 11px; color: var(--muted); margin: 0 0 7px; }
+    .spread-good { color: var(--green); }
+    .spread-mid { color: var(--amber); }
+    .spread-bad { color: var(--red); }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .chip {
+      display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border-radius: 6px;
+      background: var(--panel-2); border: 1px solid var(--border); font-family: var(--mono);
+      font-size: 10px; color: var(--muted); white-space: nowrap;
+    }
+    .chip strong { color: var(--text); font-weight: 600; }
+    .glossary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+    .g-item { background: var(--panel-2); border: 1px solid rgba(30, 43, 64, 0.7); border-radius: 10px; padding: 10px 12px; }
+    .g-term { font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 3px; }
+    .g-def { font-size: 11.5px; color: var(--muted); line-height: 1.65; }
+    .g-def code { font-family: var(--mono); color: var(--text); background: var(--panel-3); padding: 1px 4px; border-radius: 4px; font-size: 10.5px; }
+    .order-note { font-size: 11px; color: var(--muted-2); margin: -3px 0 9px; }
     @media (max-width: 1100px) {
       .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .grid-2 { grid-template-columns: 1fr; }
+      .market-grid { grid-template-columns: 1fr; }
+      .glossary { grid-template-columns: 1fr; }
     }
     @media (max-width: 640px) {
       .wrap { padding: 12px 12px 28px; }
@@ -287,6 +307,55 @@
       </div>
     </section>
 
+    <section class="card">
+      <div class="card-head">
+        <h2>点差与费用</h2>
+        <span class="hint" id="marketMeta">当前盘口快照 · testnet</span>
+      </div>
+      <div id="marketCard"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>术语：这些数字怎么读</h2>
+        <span class="hint">先看这里，再看上面 KPI</span>
+      </div>
+      <div class="glossary">
+        <div class="g-item">
+          <div class="g-term">策略权益（managed equity）</div>
+          <div class="g-def">真正用于策略的权益：<code>min(Spot 权益, spot_equity_cap) + Futures 权益</code>。当前约 <code>$21,000</code>。闲置的 Spot USDT 不计入策略 PnL/回撤/保证金。</div>
+        </div>
+        <div class="g-item">
+          <div class="g-term">账户总资产</div>
+          <div class="g-def">Spot 全部权益（含闲置）+ Futures 权益。当前约 <code>$64,400</code>；和“策略权益”的差额就是闲置的 ~43k Spot。</div>
+        </div>
+        <div class="g-item">
+          <div class="g-term">Futures 权益（USDT 本位）</div>
+          <div class="g-def">USDⓈ-M 期货账户的 <code>wallet + unrealized PnL</code>，约 <code>$5,0xx</code>；包含已占用保证金 + 可用余额。不是账户总资产，也不含 Spot，也不含期货钱包里的 USDC/BTC 等非 USDT 保证金资产。</div>
+        </div>
+        <div class="g-item">
+          <div class="g-term">Carry 空头名义（仅永续腿）</div>
+          <div class="g-def"><code>|空头 BTC qty| × mark + |空头 ETH qty| × mark</code>，当前约 <code>$12.2k</code>。Spot 多头腿名义近似相同，所以 carry 两腿合计 gross ≈ <code>$24.4k</code>。它不是 70% 的“资金”，而是空头对冲腿的名义。</div>
+        </div>
+        <div class="g-item">
+          <div class="g-term">目标总名义 / 预计初始保证金</div>
+          <div class="g-def">卡片的“Futures 目标总名义（净）”= 空头 carry + 多头 event 的净期货名义；当前事件 0，所以约为 <code>$12.2k</code>。初始保证金 ≈ <code>总名义 × 20%</code>（5x 杠杆），约 <code>$2.44k</code>。</div>
+        </div>
+        <div class="g-item">
+          <div class="g-term">事件预算 / 事件保证金容量</div>
+          <div class="g-def">事件预算是 30% 策略权益对应的名义上限（约 <code>$6.3k</code>），不是现金，也不一定已使用；当前 regime OFF，已用为 0。保证金容量是 Futures 75% 上限下还能给事件腿用的空间（约 <code>$6.6k</code>）。</div>
+        </div>
+        <div class="g-item">
+          <div class="g-term">Net Δ（净 Delta）</div>
+          <div class="g-def"><code>Spot Qty + Futures Qty</code>（空头为负）。carry 腿 BTC/ETH 应接近 <code>0</code>（当前 0.000000）；事件腿开仓后会是有符号的事件敞口。</div>
+        </div>
+        <div class="g-item">
+          <div class="g-term">策略订单 vs 成交 / 当日 PnL</div>
+          <div class="g-def">策略订单是本 bot 的下单记录（当前 4 笔：2 空 + 2 多）；成交是交易所逐笔 fill（1 笔市价单可拆多笔，Spot 里还含旧测试成交）。当日 PnL = 策略权益 − UTC 当日 00:00 的起始权益（北京时间 08:00 重置）。</div>
+        </div>
+      </div>
+    </section>
+
     <section class="grid-2">
       <div class="card">
         <div class="card-head"><h2>策略状态</h2><span class="hint">Carry + Event</span></div>
@@ -329,6 +398,7 @@
         <input id="orderSearch" type="search" placeholder="搜索 symbol / side / client order id …">
         <span class="count" id="orderCount"></span>
       </div>
+      <div class="order-note">“策略订单”= bot 下单记录；“Futures/Spot 成交”= 交易所逐笔 fill（1 笔市价单可拆多笔，Spot 里含之前测试留下的旧成交）。当前 4 笔策略订单 = 2 笔 Futures SELL + 2 笔 Spot BUY。</div>
       <div class="table-wrap scroll-box">
         <table id="ordersTable">
           <thead id="ordersHead"></thead>
@@ -505,13 +575,13 @@
       const s = d.strategy || {};
       const r = d.runner || {};
       const cards = [
-        { label: '策略权益', value: usd(a.strategy_equity), sub: `账户总资产 ${usd(a.account_equity)}` },
+        { label: '策略权益 (managed)', value: usd(a.strategy_equity), sub: `账户总资产 ${usd(a.account_equity)} · 闲置 Spot 不计入` },
         { label: '当日 PnL', value: signedUsd(r.day_pnl), sub: `${signedPct(r.day_pnl_pct)} · 起始 ${usd(r.day_start_equity)}`, cls: r.day_pnl >= 0 ? 'pos' : 'neg' },
-        { label: 'Futures 权益', value: usd(f.equity), sub: `可用 ${usd(f.available)} · 钱包 ${usd(f.wallet)}` },
-        { label: '未实现 PnL', value: signedUsd(f.unrealized_pnl), sub: `初始保证金 ${usd(f.initial_margin)}`, cls: f.unrealized_pnl >= 0 ? 'pos' : 'neg' },
-        { label: '保证金占用', value: pct(f.margin_ratio), sub: `上限 ${pct(d.config?.max_margin_usage, 0)} · 维持 ${usd(f.maint_margin)}`, cls: f.margin_ratio > 0.85 ? 'warn' : '' },
-        { label: '事件预算', value: usd(s.event_budget_effective), sub: `理论 ${usd(s.event_budget_desired)} · 已用 ${usd(s.event_target_notional)}` },
-        { label: 'Carry 空头名义', value: usd(s.carry_short_notional), sub: `目标总名义 ${usd(s.target_gross_notional)} · 预计保证金 ${usd(s.expected_margin)}` },
+        { label: 'Futures 权益 (USDT 本位)', value: usd(f.equity), sub: `可用 ${usd(f.available)} · 钱包 ${usd(f.wallet)}` },
+        { label: 'Futures 未实现 PnL', value: signedUsd(f.unrealized_pnl), sub: `初始保证金 ${usd(f.initial_margin)}`, cls: f.unrealized_pnl >= 0 ? 'pos' : 'neg' },
+        { label: 'Futures 保证金占用', value: pct(f.margin_ratio), sub: `上限 ${pct(d.config?.max_margin_usage, 0)} · 维持 ${usd(f.maint_margin)}`, cls: f.margin_ratio > 0.85 ? 'warn' : '' },
+        { label: '事件预算 (名义上限)', value: usd(s.event_budget_effective), sub: `理论 ${usd(s.event_budget_desired)} · 已用 ${usd(s.event_target_notional)}` },
+        { label: 'Carry 空头名义 (仅永续腿)', value: usd(s.carry_short_notional), sub: `目标总名义 ${usd(s.target_gross_notional)} · 预计保证金 ${usd(s.expected_margin)}` },
         { label: '回撤 / 峰值', value: signedPct(r.drawdown_from_peak_pct), sub: `峰值策略权益 ${usd(r.peak_equity)}`, cls: (r.drawdown_from_peak_pct || 0) < 0 ? 'neg' : '' },
       ];
       $('kpiGrid').innerHTML = cards.map((c) => `
@@ -608,12 +678,12 @@
         <div class="kv">
           ${metaItem('Carry 目标 qty', carry || '—', 'small')}
           ${metaItem('Event 目标 qty', eventQty, 'small')}
-          ${metaItem('Carry 空头名义', usd(s.carry_short_notional))}
+          ${metaItem('Carry 空头名义 (仅永续)', usd(s.carry_short_notional))}
           ${metaItem('Event 目标名义', usd(s.event_target_notional))}
           ${metaItem('Event 预算 (实际/理论)', `${usd(s.event_budget_effective)} / ${usd(s.event_budget_desired)}`)}
           ${metaItem('Event 保证金容量', usd(s.event_margin_capacity))}
-          ${metaItem('目标总名义', usd(s.target_gross_notional))}
-          ${metaItem('预计初始保证金', usd(s.expected_margin))}
+          ${metaItem('Futures 目标总名义 (净)', usd(s.target_gross_notional))}
+          ${metaItem('预计 Futures 初始保证金', usd(s.expected_margin))}
         </div>
         <div class="note">
           配置：Carry <strong>${Math.round((c.carry_weight || 0) * 100)}%</strong> / Event <strong>${Math.round((c.event_weight || 0) * 100)}%</strong>
@@ -752,6 +822,123 @@
       return rows.filter((row) => fields.some((field) => String(row[field] ?? '').toLowerCase().includes(q)));
     }
 
+    function shortNotional(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
+      if (Math.abs(n) >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
+      return '$' + n.toFixed(0);
+    }
+
+    function bpsValue(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      return n.toFixed(2) + ' bps';
+    }
+
+    function bpsClass(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return 'muted';
+      if (n >= 10) return 'spread-bad';
+      if (n >= 5) return 'spread-mid';
+      return 'spread-good';
+    }
+
+    function feeRate(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '—';
+      return (n * 100).toFixed(3) + '%';
+    }
+
+    function renderMarket(d) {
+      const m = d.market || {};
+      const carry = m.carry || {};
+      const fees = m.fees || {};
+      const event = m.event_spreads || {};
+      const observed = m.observed || {};
+      const symbols = ['BTCUSDT', 'ETHUSDT'].filter((sym) => carry[sym]);
+      const carryRows = symbols.map((sym) => {
+        const item = carry[sym] || {};
+        const fut = item.futures || {};
+        const spot = item.spot || {};
+        const basis = Number(item.basis_bps);
+        const basisText = Number.isFinite(basis) ? `${basis >= 0 ? '+' : ''}${basis.toFixed(2)} bps` : '—';
+        return `<tr>
+          <td><strong>${esc(sym)}</strong></td>
+          <td>Futures</td>
+          <td class="num">${price(fut.bid)}</td>
+          <td class="num">${price(fut.ask)}</td>
+          <td class="num ${bpsClass(fut.spread_bps)}">${bpsValue(fut.spread_bps)}</td>
+          <td class="num">${shortNotional(fut.top_bid_notional)}</td>
+          <td class="num">${shortNotional(fut.top_ask_notional)}</td>
+          <td class="num muted" rowspan="2">${basisText}</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>Spot</td>
+          <td class="num">${price(spot.bid)}</td>
+          <td class="num">${price(spot.ask)}</td>
+          <td class="num ${bpsClass(spot.spread_bps)}">${bpsValue(spot.spread_bps)}</td>
+          <td class="num">${shortNotional(spot.top_bid_notional)}</td>
+          <td class="num">${shortNotional(spot.top_ask_notional)}</td>
+        </tr>`;
+      }).join('');
+      const futFeeKeys = Object.keys(fees.futures || {});
+      const futFeeText = futFeeKeys.length
+        ? futFeeKeys.map((sym) => `${sym}: maker ${feeRate(fees.futures[sym].maker)} / taker ${feeRate(fees.futures[sym].taker)}`).join(' · ')
+        : '—';
+      const spotFeeText = fees.spot ? `maker ${feeRate(fees.spot.maker)} / taker ${feeRate(fees.spot.taker)}` : '—';
+      const allSpreads = event.all || [];
+      const chips = allSpreads.map((item) => `<span class="chip"><strong>${esc(item.symbol.replace('USDT', ''))}</strong><span class="${bpsClass(item.spread_bps)}">${Number(item.spread_bps).toFixed(1)}</span></span>`).join('');
+      const worstRows = (event.worst || []).map((item) => `<tr>
+        <td><strong>${esc(item.symbol)}</strong></td>
+        <td class="num ${bpsClass(item.spread_bps)}">${bpsValue(item.spread_bps)}</td>
+        <td class="num">${shortNotional(item.top_bid_notional)}</td>
+        <td class="num">${shortNotional(item.top_ask_notional)}</td>
+      </tr>`).join('');
+      const errorNote = (m.errors || []).length ? `<div class="note neg">盘口错误：${esc(m.errors.join('; '))}</div>` : '';
+      $('marketMeta').textContent = `盘口 ${m.as_of ? localTime(m.as_of, false) : '—'} 快照 · 成交缓存约 15s`;
+      $('marketCard').innerHTML = `
+        <div class="market-grid">
+          <div>
+            <div class="market-sub">Carry 腿盘口（BTC/ETH）：Bid/Ask、spread（bps）、Top-of-book 名义；Basis = 永续 mid − 现货 mid</div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Symbol</th><th>Venue</th><th class="num">Bid</th><th class="num">Ask</th><th class="num">Spread</th><th class="num">Top Bid $</th><th class="num">Top Ask $</th><th class="num">Basis</th></tr></thead>
+                <tbody>${carryRows || '<tr><td colspan="8"><div class="empty">盘口暂不可用</div></td></tr>'}</tbody>
+              </table>
+            </div>
+            <div class="note">市价单会吃单：Futures SELL 打到 bid，Spot BUY 打到 ask；上面的点差是当前快照，实际成交还取决于下单时的盘口深度与价格移动。</div>
+          </div>
+          <div>
+            <div class="market-sub">费用（testnet 当前费率）</div>
+            <div class="kv">
+              ${metaItem('Spot maker / taker', spotFeeText, 'small')}
+              ${metaItem('Futures maker / taker', futFeeText, 'small')}
+              ${metaItem('已见成交手续费', `Futures ${usd(observed.futures_fees, 2)} / Spot ${usd(observed.spot_fees, 2)}`, 'small')}
+              ${metaItem('已见成交笔数', `Futures ${observed.futures_fills ?? 0} / Spot ${observed.spot_fills ?? 0}`, 'small')}
+            </div>
+            <div class="note">
+              <strong>点差和手续费都存在</strong>：点差隐含在成交价里（不是单独账单），手续费是显式的。
+              回测假设 perp 0.05% fee + 0.02% slippage、spot 0.10% + 0.02% slippage；testnet 实测 Spot fee 为 0，Futures taker 0.04%，但 alt 盘口点差明显更宽，事件腿要打折看待。
+            </div>
+            <div class="market-sub" style="margin-top:12px">事件腿 20 个永续 spread（bps，当前快照，按从宽到窄）</div>
+            <div class="note" style="margin-top:0">
+              count ${event.count ?? 0} · median <strong>${bpsValue(event.median_bps)}</strong> · max <strong class="spread-bad">${bpsValue(event.max_bps)}</strong> · min <strong class="spread-good">${bpsValue(event.min_bps)}</strong>
+            </div>
+            <div class="chips">${chips || '<span class="muted small">盘口暂不可用</span>'}</div>
+            <div class="table-wrap" style="margin-top:9px">
+              <table>
+                <thead><tr><th>最宽 6 个</th><th class="num">Spread</th><th class="num">Top Bid $</th><th class="num">Top Ask $</th></tr></thead>
+                <tbody>${worstRows || '<tr><td colspan="4"><div class="empty">—</div></td></tr>'}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        ${errorNote}
+      `;
+    }
+
     function renderOrders(d) {
       const tab = state.tab;
       const orders = d.orders || {};
@@ -845,6 +1032,7 @@
       renderSpot(a.spot || {});
       renderFutures(a.futures || {});
       renderPositions(data.positions || []);
+      renderMarket(data);
       renderStrategy(data);
       renderRunner(data);
       renderSelection(data);

@@ -236,6 +236,11 @@ The page auto-refreshes every 5 seconds and shows:
 - order history tabs: strategy journal orders (`logs/hf_testnet.jsonl`, with client order IDs
   and errors), Futures fills, Spot fills; search filter by symbol/side/order ID;
 - recent journal events (selection, carry plans, event entries, order errors, halts, flattens).
+- a **spreads & fees** card: current BTC/ETH futures + spot bid/ask, spread in bps, top-of-book
+  notional, perp-spot basis, testnet maker/taker fees, observed fill fees, and current spread
+  distribution across the 20 event symbols;
+- a **glossary** card explaining strategy equity vs account total, Futures equity, carry short
+  notional, target notional/initial margin, event budget, net delta, and order vs fill rows.
 
 Runtime options: `--host` (default `127.0.0.1`), `--port` (default `8765`),
 `--cache-seconds` (default 3), `--fills-cache-seconds` (default 15), `--no-fills` (skip exchange
@@ -257,6 +262,29 @@ Notes:
 - The order table's "策略订单" tab comes from the bot journal; "Futures 成交"/"Spot 成交" show
   exchange fills (including older testnet fills). Missing futures average prices are backfilled
   from order lookup for the journal table.
+
+### Testnet spread and fee observations (2026-12-15)
+
+The testnet venue does have both **spread** and **fees**, and they are not uniform:
+
+- **Spot Testnet**: account `commissionRates` are all **0** (maker/taker 0); observed spot fills
+  had zero commission. Spread is tiny (BTC/ETH ~0.01 USDT tick; ~0–0.1 bps) with decent depth.
+- **Futures Testnet**: maker **0.02%**, taker **0.04%** (from `/fapi/v1/commissionRate`); this
+  bot uses market orders, so it pays taker 0.04% per side. The actual carry entry paid
+  **4.90 USDT** on ~12,250 USDT of short notional, exactly 4 bps per side.
+- **Spread is implicit** (it shows up in fill price, not a separate bill). Current top-of-book
+  futures spreads are volatile and depth is uneven: BTC futures ~3.5–12 bps (sometimes ask side
+  very thin), ETH futures ~0.8–7.5 bps (sometimes bid side very thin). The 0.1345 BTC short
+  filled in 3 fills and the 4.392 ETH short in 4 fills; market SELL hits the bid side, so thin
+  bid depth can add impact. The dashboard's "点差与费用" card shows the current snapshot.
+- **Event universe**: the 20 alts on testnet are much wider; observed median spread was roughly
+  **5.7–8.9 bps** with worst names around **26–36 bps**, and some top-of-book sizes are only a
+  few dollars. The research backtest assumes 7 bps/side total (5 bps fee + 2 bps slippage);
+  testnet alt execution can be worse than that, while the carry leg (spot 0 fee + futures taker
+  4 bps + BTC/ETH spread) is cheaper than the research assumptions. Testnet liquidity is not
+  production liquidity; do not extrapolate testnet PnL or costs directly.
+- **Funding** is separate from spread/fee: BTC/ETH funding is currently small and can be
+  positive or negative; the futures card shows the last rate and next settlement countdown.
 
 ## 5. State, journal, and resets
 

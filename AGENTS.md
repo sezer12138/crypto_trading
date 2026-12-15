@@ -373,8 +373,9 @@ Four entry points:
   override), single-instance lock. Live mode is gated.
 - `dashboard.py` / `dashboard.html` / `scripts/run_hf_dashboard.py` — read-only local web
   monitor (positions/account/funding/selection/event entries/equity curve/order + fill
-  history). Serves `/api/snapshot`; read-only, no state lock, no keys exposed; defaults to
-  127.0.0.1:8765. DSH GUI is separate; open the printed URL in a browser.
+  history, live order-book spread/fee snapshot, glossary). Serves `/api/snapshot`; read-only,
+  no state lock, no keys exposed; defaults to 127.0.0.1:8765. DSH GUI is separate; open the
+  printed URL in a browser.
 - Testnet constraints: Binance only, one-way mode only, cross margin assumed, spot/futures wallet
   split means sizing can be scaled by available margin/spot USDT; testnet prices/funding differ
   from production. Not live-ready.

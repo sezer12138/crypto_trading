@@ -15,6 +15,7 @@ import json
 import logging
 import math
 from pathlib import Path
+import statistics
 import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional
@@ -299,6 +300,9 @@ class DashboardService:
         self._fills_cache: Optional[Dict[str, Any]] = None
         self._fills_at = 0.0
         self._order_price_cache: Dict[str, Any] = {}
+        self._market_cache: Optional[Dict[str, Any]] = None
+        self._market_at = 0.0
+        self.market_cache_seconds = 30.0
 
     # ------------------------------------------------------------------ API
     def build_snapshot(self, force: bool = False) -> Dict[str, Any]:
@@ -320,6 +324,7 @@ class DashboardService:
                     "positions": [],
                     "strategy": {},
                     "orders": {"journal": [], "futures_fills": [], "spot_fills": []},
+                    "market": {},
                     "equity_history": [],
                     "journal_events": [],
                 }
@@ -362,6 +367,15 @@ class DashboardService:
         fills = self._get_fills(now)
         errors.extend(fills.get("errors", []))
         journal_orders = self._enrich_orders(journal["orders"], errors)
+        market = dict(self._get_market_info(now))
+        market["observed"] = {
+            "futures_fees": sum(
+                _safe_float(fill.get("commission")) for fill in fills.get("futures", [])
+            ),
+            "spot_fees": sum(_safe_float(fill.get("commission")) for fill in fills.get("spot", [])),
+            "futures_fills": len(fills.get("futures", [])),
+            "spot_fills": len(fills.get("spot", [])),
+        }
 
         selection = [dict(item) for item in state.selection]
         active_events = self._active_events(state, now)
@@ -407,6 +421,7 @@ class DashboardService:
                 "futures_fills": fills.get("futures", []),
                 "spot_fills": fills.get("spot", []),
             },
+            "market": market,
             "equity_history": journal["cycles"],
             "journal_events": journal["events"],
             "errors": errors,
@@ -437,14 +452,17 @@ class DashboardService:
         next_bar = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
         today = now.date().isoformat()
         strategy_equity = snapshot.total_equity if snapshot is not None else 0.0
+        peak_equity = (
+            max(state.peak_equity, strategy_equity) if snapshot is not None else state.peak_equity
+        )
         day_pnl = 0.0
         day_pnl_pct = 0.0
         if snapshot is not None and state.day == today and state.day_start_equity > 0:
             day_pnl = strategy_equity - state.day_start_equity
             day_pnl_pct = day_pnl / state.day_start_equity
         drawdown_from_peak_pct = 0.0
-        if snapshot is not None and state.peak_equity > 0:
-            drawdown_from_peak_pct = strategy_equity / state.peak_equity - 1.0
+        if snapshot is not None and peak_equity > 0:
+            drawdown_from_peak_pct = min(0.0, strategy_equity / peak_equity - 1.0)
         return {
             "status": status,
             "online": online,
@@ -462,7 +480,7 @@ class DashboardService:
             "last_bar": last_cycle.get("bar") if isinstance(last_cycle, dict) else None,
             "day": state.day,
             "day_start_equity": state.day_start_equity,
-            "peak_equity": state.peak_equity,
+            "peak_equity": peak_equity,
             "last_note": state.last_note,
             "today": today,
             "day_pnl": day_pnl,
@@ -804,6 +822,129 @@ class DashboardService:
                         self._order_price_cache[cid] = {}
             output.append(item)
         return output
+
+    # ----------------------------------------------------------------- market
+    def _depth(self, venue: str, symbol: str) -> Dict[str, Any]:
+        client = self.futures if venue == "futures" else self.spot
+        method = getattr(client, "_public_get", None)
+        if not callable(method):
+            raise RuntimeError("depth endpoint unavailable")
+        path = "/fapi/v1/depth" if venue == "futures" else "/api/v3/depth"
+        payload = method(path, {"symbol": symbol, "limit": 5})
+        bids = payload.get("bids") or []
+        asks = payload.get("asks") or []
+        if not bids or not asks:
+            raise RuntimeError("empty order book")
+        bid = _safe_float(bids[0][0])
+        ask = _safe_float(asks[0][0])
+        bid_qty = _safe_float(bids[0][1])
+        ask_qty = _safe_float(asks[0][1])
+        mid = (bid + ask) / 2.0 if bid > 0 and ask > 0 else 0.0
+        return {
+            "bid": bid,
+            "ask": ask,
+            "mid": mid,
+            "spread": ask - bid,
+            "spread_bps": ((ask - bid) / mid * 10_000.0) if mid > 0 else None,
+            "top_bid_notional": bid * bid_qty,
+            "top_ask_notional": ask * ask_qty,
+        }
+
+    def _get_market_info(self, now: datetime) -> Dict[str, Any]:
+        age = time.time() - self._market_at
+        if self._market_cache is not None and age < self.market_cache_seconds:
+            return self._market_cache
+        errors: List[str] = []
+        carry: Dict[str, Any] = {}
+        for symbol in self.config.carry_symbols:
+            item: Dict[str, Any] = {}
+            try:
+                item["futures"] = self._depth("futures", symbol)
+            except Exception as exc:  # noqa: BLE001
+                item["futures"] = {"error": str(exc)}
+                errors.append(f"futures depth {symbol}: {exc}")
+            try:
+                item["spot"] = self._depth("spot", symbol)
+            except Exception as exc:  # noqa: BLE001
+                item["spot"] = {"error": str(exc)}
+                errors.append(f"spot depth {symbol}: {exc}")
+            future_mid = _safe_float((item.get("futures") or {}).get("mid"))
+            spot_mid = _safe_float((item.get("spot") or {}).get("mid"))
+            item["basis_bps"] = (
+                (future_mid - spot_mid) / spot_mid * 10_000.0
+                if future_mid > 0 and spot_mid > 0
+                else None
+            )
+            carry[symbol] = item
+
+        spreads: List[Dict[str, Any]] = []
+        for symbol in self.config.event_symbols:
+            try:
+                depth = self._depth("futures", symbol)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"event depth {symbol}: {exc}")
+                continue
+            spreads.append(
+                {
+                    "symbol": symbol,
+                    "spread_bps": depth["spread_bps"],
+                    "top_bid_notional": depth["top_bid_notional"],
+                    "top_ask_notional": depth["top_ask_notional"],
+                }
+            )
+        values = [item["spread_bps"] for item in spreads if item["spread_bps"] is not None]
+        sorted_spreads = sorted(
+            (item for item in spreads if item["spread_bps"] is not None),
+            key=lambda item: item["spread_bps"],
+            reverse=True,
+        )
+        event_spreads = {
+            "count": len(values),
+            "median_bps": statistics.median(values) if values else None,
+            "max_bps": max(values) if values else None,
+            "min_bps": min(values) if values else None,
+            "worst": sorted_spreads[:6],
+            "all": sorted_spreads,
+        }
+
+        fees: Dict[str, Any] = {"spot": None, "futures": {}, "errors": []}
+        try:
+            account_raw = self.spot._signed_request("GET", "/api/v3/account", {})
+            rates = account_raw.get("commissionRates") or {}
+            if rates:
+                fees["spot"] = {
+                    "maker": _safe_float(rates.get("maker")),
+                    "taker": _safe_float(rates.get("taker")),
+                }
+            elif "takerCommission" in account_raw:
+                fees["spot"] = {
+                    "maker": _safe_float(account_raw.get("makerCommission")) / 10_000.0,
+                    "taker": _safe_float(account_raw.get("takerCommission")) / 10_000.0,
+                }
+        except Exception as exc:  # noqa: BLE001
+            fees["errors"].append(f"spot commission: {exc}")
+        for symbol in self.config.carry_symbols:
+            try:
+                payload = self.futures._signed_request(
+                    "GET", "/fapi/v1/commissionRate", {"symbol": symbol}
+                )
+                fees["futures"][symbol] = {
+                    "maker": _safe_float(payload.get("makerCommissionRate")),
+                    "taker": _safe_float(payload.get("takerCommissionRate")),
+                }
+            except Exception as exc:  # noqa: BLE001
+                fees["errors"].append(f"futures commission {symbol}: {exc}")
+
+        result = {
+            "as_of": now.isoformat(),
+            "carry": carry,
+            "event_spreads": event_spreads,
+            "fees": fees,
+            "errors": errors,
+        }
+        self._market_cache = result
+        self._market_at = time.time()
+        return result
 
     @staticmethod
     def _normalize_open_order(order: Dict[str, Any]) -> Dict[str, Any]:
