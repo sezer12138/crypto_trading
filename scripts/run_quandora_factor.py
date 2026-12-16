@@ -35,7 +35,7 @@ from quandora.backtest import (  # noqa: E402
     target_weights,
     yearly_summary,
 )
-from quandora.data import CANDIDATE_SYMBOLS, load_hourly_panel  # noqa: E402
+from quandora.data import INITIAL_CANDIDATE_SYMBOLS, load_hourly_panel  # noqa: E402
 from quandora.factor import FactorConfig, compute_factor_panels  # noqa: E402
 
 LOGGER = logging.getLogger("quandora.run")
@@ -211,7 +211,7 @@ def main() -> int:
     symbols = (
         [item.strip().upper() for item in args.symbols.split(",") if item.strip()]
         if args.symbols
-        else list(CANDIDATE_SYMBOLS)
+        else list(INITIAL_CANDIDATE_SYMBOLS)
     )
     frames = load_hourly_panel(symbols, args.data_dir)
     if not frames:

@@ -1,6 +1,9 @@
 # Quandora Factor Reconstruction and Backtest
 
-Status: reconstructed and tested on branch `feat/quandora-factor`. The advertised
+Status: reconstructed and tested on branch `feat/quandora-factor`. A follow-up
+with an expanded universe, funding costs, and funding/OI incremental tests is
+in `QUANDORA_INCREMENT_RESEARCH.md`. The numbers below are for the initial
+83-symbol reconstruction and are not directly comparable to the follow-up. The advertised
 A-grade metrics were not reproduced under a strictly causal, cost-aware
 reconstruction. Research only, not an investment recommendation.
 
