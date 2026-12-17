@@ -32,6 +32,7 @@ from typing import Dict, List, Optional, Any
 import numpy as np
 import pandas as pd
 
+from metrics import DEFAULT_RISK_FREE_RATE, performance_metrics
 from strategies._base import PortfolioState, TradeOrder
 
 from strategies.constants import (
@@ -61,7 +62,7 @@ ACTION_BUY = "buy"
 ACTION_SELL = "sell"
 ACTION_HOLD = "hold"
 SIGNAL_TO_ACTION = {SIGNAL_BUY: ACTION_BUY, SIGNAL_SELL: ACTION_SELL, SIGNAL_HOLD: ACTION_HOLD}
-RISK_FREE_RATE = 0.02
+RISK_FREE_RATE = DEFAULT_RISK_FREE_RATE
 DAYS_PER_YEAR = 365
 DAYS_PER_MONTH = 30
 
@@ -211,8 +212,10 @@ class BacktestResult:
         - total_return_pct: Total return (%)
         - annual_return_pct: Annualized return (%)
         - volatility_pct: Annualized volatility (%)
-        - sharpe_ratio: Sharpe ratio
+        - sharpe_ratio: Standard arithmetic annualized Sharpe ratio
+        - sortino_ratio: Annualized Sortino ratio
         - max_drawdown_pct: Maximum drawdown (%)
+        - calmar_ratio: CAGR divided by absolute maximum drawdown
         - win_rate_pct: Win rate (%)
         - total_trades: Total number of trades
         - trades_per_month: Average trades per month
@@ -223,6 +226,9 @@ class BacktestResult:
         if self.daily_returns is None or len(self.daily_returns) == 0:
             logger.warning("No daily return data available, cannot calculate metrics")
             return {}
+        if self.equity_curve is None or len(self.equity_curve) == 0:
+            logger.warning("No equity curve available, cannot calculate metrics")
+            return {}
 
         returns = self.daily_returns.dropna()
 
@@ -230,36 +236,21 @@ class BacktestResult:
             logger.warning("Daily return data is empty")
             return {}
 
-        # Basic metrics
         starting_equity = (
             self.initial_capital
             if self.initial_capital is not None
             else float(self.equity_curve.iloc[0])
         )
-        total_return = (self.equity_curve.iloc[-1] / starting_equity - 1) * 100
-
-        # Calculate time span (days)
-        days = (self.equity_curve.index[-1] - self.equity_curve.index[0]).days
-        if days <= 0:
-            logger.warning("Invalid data time span")
+        performance = performance_metrics(
+            returns,
+            periods_per_year=float(DAYS_PER_YEAR),
+            risk_free_rate=RISK_FREE_RATE,
+            equity=self.equity_curve,
+            starting_equity=starting_equity,
+        )
+        if not performance:
+            logger.warning("Not enough return observations to calculate metrics")
             return {}
-
-        # Annualized return
-        annual_return = ((1 + total_return / 100) ** (DAYS_PER_YEAR / days) - 1) * 100
-
-        # Annualized volatility
-        volatility = returns.std() * np.sqrt(DAYS_PER_YEAR) * 100
-
-        # Sharpe ratio
-        if volatility > 0:
-            sharpe_ratio = (annual_return / 100 - RISK_FREE_RATE) / (volatility / 100)
-        else:
-            sharpe_ratio = 0.0
-
-        # Maximum drawdown
-        cummax = self.equity_curve.cummax().clip(lower=starting_equity)
-        drawdown = (self.equity_curve - cummax) / cummax
-        max_drawdown = drawdown.min() * 100
 
         episodes = summarize_closed_positions(self.trades)
         episode_profits = [p["profit"] for p in episodes]
@@ -273,14 +264,17 @@ class BacktestResult:
 
         # Trade statistics
         num_trades = len(self.trades)
-        trades_per_month = num_trades / (days / DAYS_PER_MONTH) if days > 0 else 0
+        span_days = (self.equity_curve.index[-1] - self.equity_curve.index[0]).days
+        trades_per_month = num_trades / (span_days / DAYS_PER_MONTH) if span_days > 0 else 0.0
 
         self.metrics = {
-            "total_return_pct": round(total_return, 2),
-            "annual_return_pct": round(annual_return, 2),
-            "volatility_pct": round(volatility, 2),
-            "sharpe_ratio": round(sharpe_ratio, 2),
-            "max_drawdown_pct": round(max_drawdown, 2),
+            "total_return_pct": round(performance["total_return_pct"], 2),
+            "annual_return_pct": round(performance["cagr_pct"], 2),
+            "volatility_pct": round(performance["annual_vol_pct"], 2),
+            "sharpe_ratio": round(performance["sharpe"], 2),
+            "sortino_ratio": round(performance["sortino"], 2),
+            "max_drawdown_pct": round(performance["max_drawdown_pct"], 2),
+            "calmar_ratio": round(performance["calmar"], 2),
             "win_rate_pct": round(win_rate, 2),
             "total_trades": num_trades,
             "trades_per_month": round(trades_per_month, 2),
@@ -396,6 +390,30 @@ class BacktestEngine:
     ):
         if execution_mode not in {"next_open", "same_close"}:
             raise ValueError("execution_mode must be next_open or same_close")
+        if not np.isfinite(initial_capital) or initial_capital <= 0:
+            raise ValueError("initial_capital must be finite and positive")
+        if not np.isfinite(commission_rate) or not 0 <= commission_rate < 1:
+            raise ValueError("commission_rate must be in [0, 1)")
+        if not np.isfinite(slippage) or not 0 <= slippage < 1:
+            raise ValueError("slippage must be in [0, 1)")
+        if not np.isfinite(position_size) or not 0 < position_size <= 1:
+            raise ValueError("position_size must be in (0, 1]")
+        if min_holding_bars < 0:
+            raise ValueError("min_holding_bars cannot be negative")
+        if max_trades_per_day < 0:
+            raise ValueError("max_trades_per_day cannot be negative")
+        if not np.isfinite(stop_loss_pct) or not 0 < stop_loss_pct <= 1:
+            raise ValueError("stop_loss_pct must be in (0, 1]")
+        if not np.isfinite(max_drawdown_pct) or not 0 < max_drawdown_pct <= 1:
+            raise ValueError("max_drawdown_pct must be in (0, 1]")
+        if atr_stop_loss_multiplier <= 0:
+            raise ValueError("atr_stop_loss_multiplier must be positive")
+        if max_consecutive_losses < 1:
+            raise ValueError("max_consecutive_losses must be at least 1")
+        if consecutive_loss_cooldown < 0:
+            raise ValueError("consecutive_loss_cooldown cannot be negative")
+        if breaker_cooldown_bars < 0:
+            raise ValueError("breaker_cooldown_bars cannot be negative")
         if atr_trailing_multiplier <= 0:
             raise ValueError("atr_trailing_multiplier must be positive")
         if max_holding_bars < 0:
@@ -430,6 +448,7 @@ class BacktestEngine:
         self._current_day = None
         self._peak_equity = initial_capital
         self._stopped = False
+        self._breaker_pending = False
         self._consecutive_losses = 0
         self._loss_cooldown_until = -1
         self._breaker_triggered_at = -1
@@ -475,6 +494,19 @@ class BacktestEngine:
             raise ValueError("Input data must contain nonempty close prices")
         if self.execution_mode == "next_open" and "open" not in df:
             raise ValueError("next_open execution requires an open column")
+        if not isinstance(df.index, pd.DatetimeIndex):
+            raise ValueError("Input data index must be a DatetimeIndex")
+        if not df.index.is_monotonic_increasing:
+            raise ValueError("Input data index must be sorted in ascending order")
+        if df.index.has_duplicates:
+            raise ValueError("Input data index must not contain duplicate timestamps")
+        for column in ("high", "low"):
+            if column in df:
+                values = df[column].to_numpy(dtype=float)
+                if not np.isfinite(values).all() or (values <= 0).any():
+                    raise ValueError(f"Input {column} prices must be finite and positive")
+        if "high" in df and "low" in df and (df["high"] < df["low"]).any():
+            raise ValueError("Input high prices must be greater than or equal to low prices")
         self.reset()
         result = BacktestResult(
             initial_capital=self.initial_capital, execution_mode=self.execution_mode
@@ -482,6 +514,8 @@ class BacktestEngine:
         df = strategy.generate_signals(df.copy())
         if "signal" not in df:
             raise ValueError("Strategy did not generate signal column")
+        if df["signal"].isna().any():
+            raise ValueError("Strategy signal must not contain missing values")
         prices = df["close"].to_numpy(dtype=float)
         opens = df["open"].to_numpy(dtype=float) if "open" in df else prices
         lows = df["low"].to_numpy(dtype=float) if "low" in df else prices
@@ -548,6 +582,36 @@ class BacktestEngine:
             ):
                 self._stopped = False
                 self._peak_equity = self.cash
+            if self._breaker_pending:
+                # A close-triggered breaker cannot fill at the close that
+                # revealed it. Execute the forced exit at the next open.
+                held_at_open = self.position > 0
+                if held_at_open:
+                    self._sell(
+                        timestamp,
+                        opening,
+                        coin,
+                        result,
+                        TradeOrder(-1, force=True),
+                        i,
+                    )
+                self._stopped = True
+                self._breaker_triggered_at = i
+                self._breaker_pending = False
+                pending_order = pending_exit = None
+                equity[i] = self.cash
+                exposure_bars += int(held_at_open)
+                if self.log_decisions:
+                    result.add_decision(
+                        timestamp,
+                        ACTION_SELL if held_at_open else ACTION_HOLD,
+                        "Drawdown breaker exit scheduled at prior close; executed at open",
+                        price=opening,
+                        cash=self.cash,
+                        position=self.position,
+                        total_value=self.cash,
+                    )
+                continue
             if self._stopped:
                 equity[i] = self.cash
                 pending_order = pending_exit = None
@@ -662,12 +726,21 @@ class BacktestEngine:
                 self.drawdown_breaker_enabled
                 and 1 - total_value / self._peak_equity >= self.max_drawdown_pct
             ):
-                if self.position > 0:
-                    self._sell(timestamp, prices[i], coin, result, TradeOrder(-1, force=True), i)
-                    total_value = self.cash
-                    risk_exit = True
-                self._stopped = True
-                self._breaker_triggered_at = i
+                if self.execution_mode == "next_open":
+                    if self.position > 0:
+                        self._breaker_pending = True
+                    else:
+                        self._stopped = True
+                        self._breaker_triggered_at = i
+                else:
+                    if self.position > 0:
+                        self._sell(
+                            timestamp, prices[i], coin, result, TradeOrder(-1, force=True), i
+                        )
+                        total_value = self.cash
+                        risk_exit = True
+                    self._stopped = True
+                    self._breaker_triggered_at = i
                 pending_exit = None
             equity[i] = total_value
             exposure_bars += int(held_at_open or self.position > 0)
@@ -676,6 +749,7 @@ class BacktestEngine:
                 and i < len(df) - 1
                 and not self._stopped
                 and not risk_exit
+                and not self._breaker_pending
             ):
                 pending_order = make_order(i)
             if self.log_decisions:
@@ -694,6 +768,10 @@ class BacktestEngine:
                     signal=int(signals[i]),
                 )
 
+        if self._breaker_pending:
+            self._stopped = True
+            self._breaker_triggered_at = len(df) - 1
+            self._breaker_pending = False
         if self.position > 0:
             self._sell(
                 df.index[-1], prices[-1], coin, result, TradeOrder(-1, force=True), len(df) - 1
@@ -852,6 +930,7 @@ class BacktestEngine:
         self._current_day = None
         self._peak_equity = self.initial_capital
         self._stopped = False
+        self._breaker_pending = False
         self._consecutive_losses = 0
         self._loss_cooldown_until = -1
         self._breaker_triggered_at = -1

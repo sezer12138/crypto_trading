@@ -958,7 +958,9 @@ For each bar, the engine:
    the holding minimum expires. Deferred partial exits accumulate, capped to actual inventory.
 4. Checks the low against the protective stop. A gap fills at the opening price; a normal
    intrabar crossing fills at the stop threshold, with adverse slippage applied.
-5. Marks equity at the close, checks the equity breaker, and constructs the next order.
+5. Marks equity at the close, checks the equity breaker, and constructs the next order. In
+   `next_open` mode a close-triggered breaker schedules forced liquidation at the next bar's
+   open and then halts; only the explicit `same_close` compatibility mode fills at that close.
 
 Protective stops can execute on the entry bar. A risk liquidation cancels stale orders and
 prevents same-bar re-entry. The equity breaker checks opening and closing equity; it does not
@@ -1068,10 +1070,12 @@ After a backtest, `result.metrics` contains:
 | Metric | Key | Description |
 |--------|-----|-------------|
 | Total Return | `total_return_pct` | `(final_equity / initial_capital - 1) * 100` |
-| Annual Return | `annual_return_pct` | Annualized total return |
+| Annual Return | `annual_return_pct` | Geometric annualized return (CAGR) |
 | Volatility | `volatility_pct` | Annualized standard deviation of daily returns |
-| Sharpe Ratio | `sharpe_ratio` | `(annual_return - risk_free_rate) / volatility` |
+| Sharpe Ratio | `sharpe_ratio` | `mean(periodic excess return) / std(periodic return) * sqrt(365)`; the annual risk-free rate is converted to a periodic rate and defaults to zero |
+| Sortino Ratio | `sortino_ratio` | Mean periodic excess return divided by the downside standard deviation, annualized |
 | Max Drawdown | `max_drawdown_pct` | Largest peak-to-trough decline |
+| Calmar Ratio | `calmar_ratio` | CAGR divided by the absolute maximum drawdown |
 | Win Rate | `win_rate_pct` | Percentage of complete positions with positive net P&L |
 | Total Trades | `total_trades` | Total number of buy/sell actions |
 | Trades/Month | `trades_per_month` | Average trades per calendar month |
@@ -1083,6 +1087,10 @@ Additional diagnostics include `total_round_trips`, `average_win_pct`, `average_
 `market_exposure_pct`, `blocked_entry_orders`, and `deferred_exit_bars`.
 `buy_hold_return_pct` is the underlying first-to-last close price return before costs;
 it is labeled as such and is not a simulated portfolio benchmark.
+
+The main engine, HF portfolio backtester, perpetual backtester, and Quandora factor
+backtester all use the shared definitions in `src/metrics.py`. In particular, Sharpe is
+the standard arithmetic annualized ratio, with a zero risk-free rate by default.
 
 ```python
 total_cost = sum(t.commission + t.slippage_cost for t in result.trades)

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import itertools
-import math
 from typing import Iterable, Optional
 
 import numpy as np
 import pandas as pd
+
+from metrics import max_drawdown_from_equity, performance_metrics, sharpe_ratio
 
 
 def returns_from_equity(equity: pd.Series) -> pd.Series:
@@ -34,33 +35,26 @@ def blend_returns(returns: pd.DataFrame, weights: dict[str, float]) -> pd.Series
 
 def max_drawdown(returns: pd.Series) -> float:
     equity = (1.0 + returns).cumprod()
-    return float((equity / equity.cummax() - 1.0).min())
+    return max_drawdown_from_equity(equity)
 
 
 def series_metrics(returns: pd.Series, periods_per_year: float = 365.0) -> dict[str, float]:
     """Compact performance metrics for a return series."""
-    r = returns.dropna()
-    if len(r) < 2:
+    performance = performance_metrics(returns, periods_per_year=periods_per_year)
+    if not performance:
         return {}
-    equity = (1.0 + r).cumprod()
-    years = len(r) / periods_per_year
-    total = equity.iloc[-1] - 1.0
-    cagr = (1.0 + total) ** (1.0 / max(years, 1e-9)) - 1.0
-    vol = r.std() * math.sqrt(periods_per_year)
-    sharpe = r.mean() / r.std() * math.sqrt(periods_per_year) if r.std() > 0 else 0.0
     return {
-        "sharpe": float(sharpe),
-        "cagr_pct": float(cagr * 100.0),
-        "annual_vol_pct": float(vol * 100.0),
-        "max_drawdown_pct": float(max_drawdown(r) * 100.0),
-        "total_return_pct": float(total * 100.0),
-        "avg_daily_bps": float(r.mean() * 10_000.0),
+        "sharpe": performance["sharpe"],
+        "cagr_pct": performance["cagr_pct"],
+        "annual_vol_pct": performance["annual_vol_pct"],
+        "max_drawdown_pct": performance["max_drawdown_pct"],
+        "total_return_pct": performance["total_return_pct"],
+        "avg_daily_bps": performance["avg_period_bps"],
     }
 
 
 def _sharpe(r: pd.Series) -> float:
-    std = r.std()
-    return float(r.mean() / std * math.sqrt(365.0)) if std > 0 else 0.0
+    return sharpe_ratio(r, periods_per_year=365.0)
 
 
 def grid_blend_weights(

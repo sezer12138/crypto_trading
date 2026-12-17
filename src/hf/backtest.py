@@ -22,6 +22,8 @@ from typing import Iterable, Optional
 import numpy as np
 import pandas as pd
 
+from metrics import infer_periods_per_year, performance_metrics
+
 
 @dataclass
 class CostConfig:
@@ -29,6 +31,12 @@ class CostConfig:
 
     fee_rate: float = 0.0005
     slippage: float = 0.0002
+
+    def __post_init__(self) -> None:
+        if not np.isfinite(self.fee_rate) or not 0 <= self.fee_rate < 1:
+            raise ValueError("fee_rate must be in [0, 1)")
+        if not np.isfinite(self.slippage) or not 0 <= self.slippage < 1:
+            raise ValueError("slippage must be in [0, 1)")
 
     @property
     def per_side(self) -> float:
@@ -74,15 +82,7 @@ class PortfolioResult:
 
 def bars_per_year(index: pd.DatetimeIndex) -> float:
     """Infer annualization factor from the median bar spacing."""
-    if len(index) < 2:
-        return 0.0
-    deltas = pd.Series(index).diff().dropna()
-    if deltas.empty:
-        return 0.0
-    minutes = float(deltas.median().total_seconds() / 60.0)
-    if minutes <= 0:
-        return 0.0
-    return 365.0 * 24.0 * 60.0 / minutes
+    return infer_periods_per_year(index)
 
 
 def max_drawdown(equity: pd.Series) -> float:
@@ -103,28 +103,25 @@ def _summary_stats(
 ) -> dict[str, float]:
     if len(equity) < 2 or bpy <= 0:
         return {}
-    years = max(len(equity) / bpy, 1e-9)
-    total_return = float(equity.iloc[-1] / equity.iloc[0] - 1.0)
-    cagr = (1.0 + total_return) ** (1.0 / years) - 1.0
-    vol = float(net.std() * np.sqrt(bpy))
-    sharpe = float(net.mean() / net.std() * np.sqrt(bpy)) if net.std() > 0 else 0.0
-    downside = net[net < 0]
-    sortino = (
-        float(net.mean() / downside.std() * np.sqrt(bpy))
-        if len(downside) > 1 and downside.std() > 0
-        else 0.0
+    performance = performance_metrics(
+        net,
+        periods_per_year=bpy,
+        risk_free_rate=0.0,
+        equity=equity,
+        starting_equity=float(equity.iloc[0]),
     )
-    dd = max_drawdown(equity)
-    calmar = cagr / abs(dd) if dd < 0 else 0.0
+    if not performance:
+        return {}
+    years = float(performance["years"])
     gross_exposure = weights.abs().sum(axis=1)
     return {
-        "total_return_pct": total_return * 100.0,
-        "cagr_pct": cagr * 100.0,
-        "annual_vol_pct": vol * 100.0,
-        "sharpe": sharpe,
-        "sortino": sortino,
-        "max_drawdown_pct": dd * 100.0,
-        "calmar": calmar,
+        "total_return_pct": performance["total_return_pct"],
+        "cagr_pct": performance["cagr_pct"],
+        "annual_vol_pct": performance["annual_vol_pct"],
+        "sharpe": performance["sharpe"],
+        "sortino": performance["sortino"],
+        "max_drawdown_pct": performance["max_drawdown_pct"],
+        "calmar": performance["calmar"],
         "avg_gross": float(gross_exposure.mean()),
         "max_gross": float(gross_exposure.max()),
         "pct_invested": float((gross_exposure > 1e-9).mean() * 100.0),
@@ -168,7 +165,11 @@ def run_portfolio(
     """
     if closes.empty:
         raise ValueError("closes must not be empty")
+    if not np.isfinite(initial_capital) or initial_capital <= 0:
+        raise ValueError("initial_capital must be finite and positive")
     closes = closes.sort_index()
+    if closes.index.has_duplicates:
+        raise ValueError("closes index must not contain duplicate timestamps")
     weights = weights.reindex(index=closes.index, columns=closes.columns).fillna(0.0)
     cost = cost or CostConfig()
     bpy = bars_per_year(closes.index)

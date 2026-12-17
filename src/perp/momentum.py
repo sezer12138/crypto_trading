@@ -7,6 +7,8 @@ from typing import Dict, Optional
 import numpy as np
 import pandas as pd
 
+from metrics import infer_periods_per_year, performance_metrics
+
 
 @dataclass(frozen=True)
 class PerpBacktestConfig:
@@ -25,12 +27,20 @@ class PerpBacktestConfig:
     rebalance_every: int = 1
 
     def validate(self) -> None:
+        if not math.isfinite(self.initial_capital) or self.initial_capital <= 0:
+            raise ValueError("initial_capital must be finite and positive")
         if self.gross_leverage <= 0:
             raise ValueError("gross_leverage must be positive")
-        if self.fee_rate < 0 or self.slippage < 0:
-            raise ValueError("fees and slippage must be non-negative")
+        if not 0 <= self.fee_rate < 1 or not 0 <= self.slippage < 1:
+            raise ValueError("fees and slippage must be in [0, 1)")
         if self.roc_period < 1:
             raise ValueError("roc_period must be positive")
+        if self.trend_window < 1:
+            raise ValueError("trend_window must be positive")
+        if self.vol_lookback < 1:
+            raise ValueError("vol_lookback must be positive")
+        if self.portfolio_target_vol < 0:
+            raise ValueError("portfolio_target_vol cannot be negative")
         if self.n_long < 1:
             raise ValueError("n_long must be positive")
         if self.rebalance_every < 1:
@@ -77,10 +87,7 @@ class PerpBacktestResult:
 
 
 def _bars_per_year(index: pd.DatetimeIndex) -> float:
-    if len(index) < 2:
-        return 0.0
-    minutes = (index[1] - index[0]).total_seconds() / 60.0
-    return 365.0 * 24.0 * 60.0 / minutes
+    return infer_periods_per_year(index)
 
 
 def _long_only_weights(
@@ -138,12 +145,6 @@ def build_weights(
     return weights.mul(cap.fillna(1.0), axis=0).fillna(0.0)
 
 
-def _max_drawdown(equity: pd.Series) -> float:
-    if equity.empty:
-        return 0.0
-    return float((equity / equity.cummax() - 1.0).min())
-
-
 def metrics_for_period(
     result: PerpBacktestResult, start: pd.Timestamp, end: pd.Timestamp
 ) -> Dict[str, float]:
@@ -158,24 +159,22 @@ def metrics_for_period(
         return {}
 
     bars_per_year = _bars_per_year(equity.index)
-    rebased = equity / equity.iloc[0]
-    total_return = rebased.iloc[-1] - 1.0
-    years = max(len(equity) / bars_per_year, 1e-9) if bars_per_year else 1e-9
-    annual_return = (1.0 + total_return) ** (1.0 / years) - 1.0
-    annual_vol = returns.std() * math.sqrt(bars_per_year) if bars_per_year else 0.0
-    sharpe = (
-        returns.mean() / returns.std() * math.sqrt(bars_per_year)
-        if returns.std() > 0 and bars_per_year
-        else 0.0
+    performance = performance_metrics(
+        returns,
+        periods_per_year=bars_per_year,
+        risk_free_rate=0.0,
+        equity=equity,
+        starting_equity=float(equity.iloc[0]),
     )
-    drawdown = float((rebased / rebased.cummax() - 1.0).min())
+    if not performance:
+        return {}
     gross = weights.sum(axis=1)
     return {
-        "total_return_pct": float(total_return * 100),
-        "annual_return_pct": float(annual_return * 100),
-        "annual_vol_pct": float(annual_vol * 100),
-        "sharpe_ratio": float(sharpe),
-        "max_drawdown_pct": float(drawdown * 100),
+        "total_return_pct": performance["total_return_pct"],
+        "annual_return_pct": performance["cagr_pct"],
+        "annual_vol_pct": performance["annual_vol_pct"],
+        "sharpe_ratio": performance["sharpe"],
+        "max_drawdown_pct": performance["max_drawdown_pct"],
         "avg_gross_exposure": float(gross.mean()),
         "max_gross_exposure": float(gross.max()),
         "pct_time_invested": float((gross > 1e-9).mean() * 100),
@@ -227,29 +226,28 @@ def run_perp_momentum_backtest(
     net_returns = gross_returns - costs - funding_cost
     equity = config.initial_capital * (1.0 + net_returns).cumprod()
 
-    years = max(len(closes) / bars_per_year, 1e-9) if bars_per_year else 1e-9
-    total_return = equity.iloc[-1] / config.initial_capital - 1.0
-    annual_return = (1.0 + total_return) ** (1.0 / years) - 1.0
-    annual_vol = net_returns.std() * math.sqrt(bars_per_year) if bars_per_year else 0.0
-    sharpe = (
-        net_returns.mean() / net_returns.std() * math.sqrt(bars_per_year)
-        if net_returns.std() > 0 and bars_per_year
-        else 0.0
+    performance = performance_metrics(
+        net_returns,
+        periods_per_year=bars_per_year,
+        risk_free_rate=0.0,
+        equity=equity,
+        starting_equity=config.initial_capital,
     )
-    drawdown = _max_drawdown(equity)
-    calmar = annual_return / abs(drawdown) if drawdown < 0 else 0.0
+    if not performance:
+        raise ValueError("Not enough return observations to calculate performance metrics")
+    years = performance["years"]
     buy_hold = (
         closes["BTCUSDT"].pct_change().fillna(0.0)
         if "BTCUSDT" in closes
         else pd.Series(0.0, index=closes.index)
     )
     metrics = {
-        "total_return_pct": float(total_return * 100),
-        "annual_return_pct": float(annual_return * 100),
-        "annual_vol_pct": float(annual_vol * 100),
-        "sharpe_ratio": float(sharpe),
-        "max_drawdown_pct": float(drawdown * 100),
-        "calmar_ratio": float(calmar),
+        "total_return_pct": performance["total_return_pct"],
+        "annual_return_pct": performance["cagr_pct"],
+        "annual_vol_pct": performance["annual_vol_pct"],
+        "sharpe_ratio": performance["sharpe"],
+        "max_drawdown_pct": performance["max_drawdown_pct"],
+        "calmar_ratio": performance["calmar"],
         "avg_gross_exposure": float(weights_lag.sum(axis=1).mean()),
         "max_gross_exposure": float(weights_lag.sum(axis=1).max()),
         "pct_time_invested": float((weights_lag.sum(axis=1) > 1e-9).mean() * 100),

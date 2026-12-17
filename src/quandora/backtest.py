@@ -9,6 +9,8 @@ from typing import Dict, Iterable, Optional
 import numpy as np
 import pandas as pd
 
+from metrics import performance_metrics
+
 
 @dataclass(frozen=True)
 class BacktestConfig:
@@ -230,24 +232,23 @@ def performance_summary(
     returns: pd.Series, turnover: Optional[pd.Series] = None, periods_per_year: int = 365
 ) -> Dict[str, float]:
     """Annualized return/risk statistics for a daily return series."""
-    r = returns.dropna()
-    if len(r) < 2:
+    performance = performance_metrics(
+        returns,
+        periods_per_year=float(periods_per_year),
+        risk_free_rate=0.0,
+    )
+    if not performance:
         return {}
-    equity = (1.0 + r).cumprod()
-    years = len(r) / float(periods_per_year)
-    total = float(equity.iloc[-1] - 1.0)
-    cagr = float((1.0 + total) ** (1.0 / max(years, 1e-9)) - 1.0)
-    vol = float(r.std() * math.sqrt(periods_per_year))
-    sharpe = float(r.mean() / r.std() * math.sqrt(periods_per_year)) if r.std() > 0 else 0.0
-    drawdown = equity / equity.cummax() - 1.0
+    r = returns.dropna()
+    years = performance["years"]
     summary = {
-        "total_return_pct": total * 100.0,
-        "cagr_pct": cagr * 100.0,
-        "annual_vol_pct": vol * 100.0,
-        "sharpe": sharpe,
-        "max_drawdown_pct": float(drawdown.min() * 100.0),
-        "avg_daily_bps": float(r.mean() * 10_000.0),
-        "days": int(len(r)),
+        "total_return_pct": performance["total_return_pct"],
+        "cagr_pct": performance["cagr_pct"],
+        "annual_vol_pct": performance["annual_vol_pct"],
+        "sharpe": performance["sharpe"],
+        "max_drawdown_pct": performance["max_drawdown_pct"],
+        "avg_daily_bps": performance["avg_period_bps"],
+        "days": int(performance["periods"]),
         "years": float(years),
     }
     if turnover is not None:

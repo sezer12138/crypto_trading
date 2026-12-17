@@ -283,6 +283,39 @@ class TestDrawdownCircuitBreaker:
         assert result.trades[1].strategy_signal == -2
         assert engine._stopped is True
 
+    def test_close_triggered_breaker_exits_at_next_open(self):
+        index = pd.date_range("2024-01-01", periods=4, freq="h")
+        df = pd.DataFrame(
+            {
+                "open": [100.0, 100.0, 150.0, 85.0],
+                "high": [100.0, 150.0, 150.0, 85.0],
+                "low": [100.0, 100.0, 80.0, 85.0],
+                "close": [100.0, 150.0, 80.0, 85.0],
+                "volume": 1000.0,
+                "signal": [SIGNAL_BUY, 0, 0, 0],
+            },
+            index=index,
+        )
+        engine = BacktestEngine(
+            initial_capital=10_000,
+            commission_rate=0.0,
+            slippage=0.0,
+            drawdown_breaker_enabled=True,
+            max_drawdown_pct=0.20,
+            stop_loss_pct=1.0,
+            min_holding_bars=0,
+            loss_cooldown_enabled=False,
+        )
+
+        result = engine.run_backtest(df, IdentityStrategy(), coin="TEST")
+
+        sells = [trade for trade in result.trades if trade.action == "sell"]
+        assert len(sells) == 1
+        assert sells[0].timestamp == index[3]
+        assert sells[0].price == pytest.approx(85.0)
+        assert sells[0].strategy_signal == -2
+        assert engine._stopped is True
+
     def test_disabled_circuit_breaker_does_not_force_liquidation(self):
         prices = [100.0, 120.0, 90.0, 95.0, 100.0]
         signals = [SIGNAL_BUY, 0, 0, SIGNAL_SELL, 0]

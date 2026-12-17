@@ -238,6 +238,8 @@ cumulative_returns, metrics, decision_log, execution_mode).
   is `min(open, stop_price)`.
 - Partial exits and averaging-in are supported. Forced exits (stop, breaker, end-of-data) are
   recorded with `strategy_signal = -2` (`FORCED_SELL_SIGNAL`).
+- In `next_open` mode, a drawdown breaker breach observed at the close schedules forced
+  liquidation at the next bar's open; only `same_close` compatibility fills at the trigger close.
 
 **Engine parameters** (defaults in the `__init__` signature; all are constructor arguments):
 
@@ -259,10 +261,12 @@ cumulative_returns, metrics, decision_log, execution_mode).
 - `max_holding_bars=0` — opt-in time stop; forces an exit at the next open after N bars.
 
 **Metrics**: `total_return_pct`, `annual_return_pct`, `volatility_pct`, `sharpe_ratio`,
-`max_drawdown_pct`, `win_rate_pct`, `total_trades`, `trades_per_month`, `total_round_trips`,
-`average_win_pct`, `average_loss_pct`, `profit_factor`, `median_holding_hours`, `total_cost`,
-`cost_drag_pct`, `market_exposure_pct`, `blocked_entry_orders`, `deferred_exit_bars`,
-`buy_hold_return_pct` (underlying close-to-close, not a simulated benchmark).
+`sortino_ratio`, `max_drawdown_pct`, `calmar_ratio`, `win_rate_pct`, `total_trades`,
+`trades_per_month`, `total_round_trips`, `average_win_pct`, `average_loss_pct`, `profit_factor`,
+`median_holding_hours`, `total_cost`, `cost_drag_pct`, `market_exposure_pct`,
+`blocked_entry_orders`, `deferred_exit_bars`, `buy_hold_return_pct` (underlying close-to-close,
+not a simulated benchmark). All backtest engines use the shared definitions in `src/metrics.py`;
+Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by default.
 
 ### Optimization Layer (`src/optimization/`, `scripts/`)
 
@@ -401,6 +405,8 @@ Four entry points:
 - `tests/test_historical_data.py` — historical pagination and page-boundary regression tests.
 - `tests/test_execution_correctness.py` — causal next-open fills, gap-aware exits, actual-inventory
   sizing, forced-exit accounting.
+- `tests/test_metrics.py` — shared Sharpe/CAGR/volatility/drawdown definitions and engine mapping.
+- `tests/test_backtest_validation.py` — engine parameter, cost-config, and market-data validation.
 - `tests/test_extended.py` — extended strategy coverage and HTML report rendering.
 - `tests/test_risk_management.py` — min holding, daily cap, stop-loss, drawdown breaker,
   consecutive-loss cooldown, cost analysis, reset behavior.

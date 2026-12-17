@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from backtest import BacktestEngine
+from metrics import performance_metrics
 
 LOGGER = logging.getLogger(__name__)
 
@@ -107,19 +108,25 @@ def summarize_daily(returns: pd.Series) -> dict[str, float]:
             "sharpe_ratio": 0.0,
             "max_drawdown_pct": 0.0,
         }
-    equity = (1 + returns).cumprod()
-    days = max((returns.index[-1] - returns.index[0]).days, 1)
-    total_return = float(equity.iloc[-1] - 1)
-    annual_return = float(equity.iloc[-1] ** (365 / days) - 1)
-    volatility = float(returns.std() * np.sqrt(365))
-    sharpe = (annual_return - 0.02) / volatility if volatility > 0 else 0.0
-    drawdown = float((equity / equity.cummax() - 1).min())
+    performance = performance_metrics(
+        returns,
+        periods_per_year=365.0,
+        risk_free_rate=0.0,
+    )
+    if not performance:
+        return {
+            "total_return_pct": 0.0,
+            "annual_return_pct": 0.0,
+            "volatility_pct": 0.0,
+            "sharpe_ratio": 0.0,
+            "max_drawdown_pct": 0.0,
+        }
     return {
-        "total_return_pct": round(total_return * 100, 2),
-        "annual_return_pct": round(annual_return * 100, 2),
-        "volatility_pct": round(volatility * 100, 2),
-        "sharpe_ratio": round(sharpe, 2),
-        "max_drawdown_pct": round(drawdown * 100, 2),
+        "total_return_pct": round(performance["total_return_pct"], 2),
+        "annual_return_pct": round(performance["cagr_pct"], 2),
+        "volatility_pct": round(performance["annual_vol_pct"], 2),
+        "sharpe_ratio": round(performance["sharpe"], 2),
+        "max_drawdown_pct": round(performance["max_drawdown_pct"], 2),
     }
 
 
