@@ -1,0 +1,25 @@
+# Current default strategy: ten-factor linear-regression portfolio.
+# Weights were fitted on 2020-01-01 -> 2023-12-31 with a long-only box
+# constraint (minimum 1%, maximum 50%, sum 1) and frozen for 2024-01-01 ->
+# 2026-11-30.  The sleeve returns are daily, after each factor's own costs.
+# Allocation rebalancing is daily with a 5 bps cost on weight turnover.
+name: ten_factor_linear_regression
+method: bounded_sharpe
+fit_period: [2020-01-01, 2023-12-31]
+oos_period: [2024-01-01, 2026-11-30]
+rebalance: daily
+allocation_cost_bps: 5.0
+min_weight: 0.01
+max_weight: 0.50
+turtle_definition: 0.5 * System1 daily return + 0.5 * System2 daily return
+weights:
+  turtle: 0.01
+  spot_perp_carry: 0.5
+  triple_reversion_flow: 0.20534578838020254
+  quality_momentum_lowvol: 0.02498086292283272
+  regime_trend_blend: 0.08326079842357076
+  low_beta_trend: 0.01756782682339684
+  multihorizon_trend: 0.01
+  keltner_breakout: 0.01
+  dual_momentum: 0.05261818016872918
+  range_expansion: 0.086226543281268

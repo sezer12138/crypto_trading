@@ -22,6 +22,8 @@ import pandas as pd
 
 from .engine import _prepare_ohlcv
 
+TURTLE_DEFAULT_UNIVERSE = ("BTCUSDT", "ETHUSDT", "SOLUSDT")
+
 
 @dataclass(frozen=True)
 class TurtleConfig:
@@ -413,4 +415,4 @@ def build_turtle_plan(
     )
 
 
-__all__ = ["TurtleConfig", "TurtlePlan", "build_turtle_plan"]
+__all__ = ["TURTLE_DEFAULT_UNIVERSE", "TurtleConfig", "TurtlePlan", "build_turtle_plan"]

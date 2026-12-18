@@ -2,6 +2,8 @@
 
 中高频加密货币交易策略回测系统，支持 BTC/ETH/SOL 的历史数据获取、策略回测和收益可视化。
 
+> **当前默认策略（2026-12-18）：十因子线性回归组合。** 默认使用 1%-50% 权重约束的 `bounded_recommended` 版本，权重固定记录在 `config/factor_portfolio_default.yaml`：carry 50%、triple_reversion_flow 20.5%、range_expansion 8.6%、regime_trend_blend 8.3%、dual_momentum 5.3%、quality_momentum_lowvol 2.5%、low_beta_trend 1.8%，其余四个因子各 1%。最近 5 年（2021-12-01 → 2026-11-30）回测 Sharpe 1.73、CAGR 16.94%、最大回撤 -5.84%；这是扣除了每日 5 bps 权重换手成本后的结果。报告见 [FACTOR_PORTFOLIO_5Y_REPORT.md](FACTOR_PORTFOLIO_5Y_REPORT.md) / [HTML](results/factor_portfolio_5y_report.html)。详见 [FACTOR_PORTFOLIO_REPORT.md](FACTOR_PORTFOLIO_REPORT.md)。
+
 ## 🆕 中高频事件策略（Carry-Anchored Event Strategy，2026-12 研究）
 
 针对原 1h/4h Momentum 组合“太慢、近期夏普偏低”的问题，新增了一套研究策略：
@@ -54,16 +56,48 @@ python scripts/run_hf_dashboard.py --config config/hf_testnet.yaml --port 8765
 
 详细操作手册：[HF_TESTNET_RUNBOOK.md](HF_TESTNET_RUNBOOK.md)。注意：这是 testnet 管道与执行层验证，不是实盘；测试网价格、成交、资金费率和流动性均与主网不同，测试网结果不能当作实盘收益预期。
 
-## 🐢 海龟策略（Turtle Trading，2026-12 新增）
+## 🐢 海龟策略因子（Turtle Trading，2026-12 新增）
 
 基于 `src/perp_backtest/` 的永续合约回测引擎新增了经典海龟策略：
 
 - **System 1**：20 日唐奇安突破、10 日反向通道/2N 止损，20 日 ATR 定仓，0.5N 金字塔加仓（最多 4 unit/币），同方向上一笔盈利后跳过下一次突破（简化版过滤）。
 - **System 2**：55 日突破、20 日退出、不加盈利过滤。
 - 组合级共享 **12 unit** 上限（原始海龟的组合风险限制）；多空双向；目标权重只在入场/加仓/退出时变化。
-- 20 个永续、日线、1% 每 unit 风险、5x 全仓、含手续费/滑点/资金费率：2020-01 → 2026-11 样本内，S1 总收益 +111.8% / CAGR 11.5% / 最大回撤 -92.1%；S2 总收益 +697.3% / CAGR 35.0% / 最大回撤 -91.3%。无强平/拒单，但波动约 100%/年，**风险极高，不能直接作为实盘默认**。半风险（0.5%/unit）与 BTC/ETH/SOL 子集等完整结果、实现差异和限制见 [TURTLE_STRATEGY.md](TURTLE_STRATEGY.md)。
+- **默认海龟策略因子 universe 为 BTC/ETH/SOL**（1% 风险/unit、4 units/币、12-unit 组合上限）。2020-01 → 2026-11 样本内，含手续费/滑点/资金费率：S1 总收益 **+2,798.8%** / CAGR **62.7%** / Sharpe **1.04** / 最大回撤 **-75.4%**；S2 总收益 **+3,931.1%** / CAGR **70.6%** / Sharpe **1.09** / 最大回撤 **-63.9%**。无强平/拒单，但年化波动约 70-75%，**仍是高风险研究策略，不能直接当作实盘配置**。
+- 20 币全市场版本保留为对照：`python scripts/backtest_turtle.py --symbols all`（S1 总收益 +111.8% / 最大回撤 -92.1%；S2 +697.3% / -91.3%）。两个版本、风险敏感性和实现差异见 [TURTLE_STRATEGY.md](TURTLE_STRATEGY.md)。
 
 复跑：`python scripts/backtest_turtle.py`；实现位于 `src/perp_backtest/turtle.py`，测试位于 `tests/test_turtle.py`。
+
+## 🧪 海龟式因子挖掘（2026-12-18，多 agent）
+
+6 个并行研究 agent 从趋势、突破/波动率、截面、资金费率、短线反转/订单流和状态风控六个方向筛选，最终保留 **9 个不同机制的因子**。全部用真实永续合约引擎回测（日线、5x 全仓、含手续费/滑点/资金费率），全样本夏普均 >1.5：
+
+| 因子 | Universe | 全样本 Sharpe | 样本外 Sharpe | 最大回撤 |
+|---|---|---:|---:|---:|
+| `spot_perp_carry` | BTC/ETH spot+perp | 8.41 | 11.79 | -1.0% |
+| `triple_reversion_flow` | 20 perps | 1.72 | 1.25 | -13.6% |
+| `quality_momentum_lowvol` | BTC/ETH/SOL | 1.70 | 1.09 | -43.2% |
+| `regime_trend_blend` | BTC/ETH/SOL | 1.60 | 1.01 | -41.3% |
+| `low_beta_trend` | 20 perps | 1.59 | 1.02 | -43.9% |
+| `multihorizon_trend` | BTC/ETH/SOL | 1.56 | 0.73 | -78.2% |
+| `keltner_breakout` | BTC/ETH/SOL | 1.54 | 0.57 | -74.8% |
+| `dual_momentum` | BTC/ETH/SOL | 1.54 | 0.65 | -27.8% |
+| `range_expansion` | BTC/ETH/SOL | 1.53 | 0.46 | -31.1% |
+
+9 个因子均为 0 强平 / 0 拒单，但筛选过程测试了数百到上千组配置，**全样本 Sharpe 存在明显多重检验和样本内选择偏差**；多数因子 2024-26 样本外 Sharpe <1.5，不能直接当实盘收益预期。规则、数据质量问题、相关性（趋势簇最高 0.88）及未计入的其他合格变体见 [FACTOR_MINING_REPORT.md](FACTOR_MINING_REPORT.md)。
+
+复跑：`python scripts/backtest_factor_zoo.py`；实现位于 `src/perp_backtest/factor_zoo.py`，测试位于 `tests/test_factor_zoo.py`。
+
+## 🧮 10 因子线性回归组合
+
+把默认 Turtle 因子（System 1/2 日收益等权平均）和上面 9 个因子做成 fund-of-factors，权重只用 2020-01 → 2023-12 拟合，2024-01 → 2026-11 冻结验证。
+
+- **纯 OLS 回归**（无截距、目标为常数收益向量）等价于最大夏普线性组合：它给出 `spot_perp_carry` 97.44%，全样本 Sharpe 8.72 / OOS 10.11；数学最优但几乎是单一 carry，不是有意义的十因子组合。
+- **推荐默认：带约束的线性回归组合**（每个因子最少 1%、最多 50%、权重和 1）。全样本 Sharpe **2.84**、CAGR 39.18%、年化波动 11.89%、最大回撤 -6.63%；OOS Sharpe **1.66**、OOS CAGR 15.89%、OOS 最大回撤 -5.84%（已扣每日再平衡的 5 bps 权重换手成本）。
+- 推荐权重：carry 50.0%、triple_reversion_flow 20.5%、range_expansion 8.6%、regime_trend_blend 8.3%、dual_momentum 5.3%、quality_momentum_lowvol 2.5%、low_beta_trend 1.8%，其余 4 个因子各 1.0%。
+- 等权十因子基准全样本 Sharpe 1.96 / OOS 0.93；回归组合明显更好，但 OOS 远低于样本内 3.51，且底层因子本身经过大量筛选，不能当作无偏前瞻业绩。
+
+完整方法、权重、成本假设和局限见 [FACTOR_PORTFOLIO_REPORT.md](FACTOR_PORTFOLIO_REPORT.md)。复跑：`python scripts/backtest_factor_portfolio.py`；实现位于 `src/perp_backtest/factor_portfolio.py`。
 
 ## 📁 项目结构
 
@@ -76,9 +110,13 @@ crypto_trading/
 ├── run_backtest.py              # 主回测程序 ⭐
 ├── PERP_CONTRACT_BACKTEST.md    # 永续合约回测引擎说明
 ├── TURTLE_STRATEGY.md           # 海龟策略规则与回测结果
+├── FACTOR_MINING_REPORT.md      # 9 个海龟式因子的多 agent 挖掘报告
+├── FACTOR_PORTFOLIO_REPORT.md   # 10 因子线性回归组合报告
+├── FACTOR_PORTFOLIO_5Y_REPORT.md # 默认组合最近 5 年回测报告
 │
 ├── config/
-│   └── settings.yaml           # 配置文件
+│   ├── settings.yaml           # 配置文件
+│   └── factor_portfolio_default.yaml # 默认 10 因子组合权重
 │
 ├── src/                         # 源代码
 │   ├── main.py                 # 实时数据获取主入口

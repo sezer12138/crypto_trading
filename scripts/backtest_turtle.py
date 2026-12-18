@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Backtest the classic Turtle Trading systems on the 20-perp universe.
+"""Backtest the classic Turtle Trading systems on the default majors universe.
 
 Hourly Binance perp candles are resampled to UTC daily bars.  Turtle signals
 use only completed daily data; orders are submitted to the margin-aware
 ``ContractBacktestEngine`` for the next daily open.  Funding is the sum of the
 day's funding settlements.  Both the 20/10 System 1 and the 55/20 System 2 are
 run from the same settings unless ``--system`` selects one.
+
+The default Turtle factor universe is BTCUSDT, ETHUSDT and SOLUSDT, with 1%
+equity risk per unit.  Pass ``--symbols all`` to run the 20-perp research
+universe from the earlier experiment.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from perp_backtest import (  # noqa: E402
     ContractSpec,
     MarginMode,
     RebalancePolicy,
+    TURTLE_DEFAULT_UNIVERSE,
     TurtleConfig,
     build_turtle_plan,
 )
@@ -98,7 +103,11 @@ def main() -> int:
     parser.add_argument("--cache-dir", default=str(PROJECT_ROOT / "data" / "historical"))
     parser.add_argument("--results-dir", default=str(PROJECT_ROOT / "results"))
     parser.add_argument("--system", choices=["s1", "s2", "both"], default="both")
-    parser.add_argument("--symbols", default=",".join(CANDIDATES))
+    parser.add_argument(
+        "--symbols",
+        default=",".join(TURTLE_DEFAULT_UNIVERSE),
+        help="Comma-separated symbols, or 'all' for all 20 research perps.",
+    )
     parser.add_argument("--initial-capital", type=float, default=10_000.0)
     parser.add_argument("--leverage", type=float, default=5.0)
     parser.add_argument("--maintenance-margin-rate", type=float, default=0.005)
@@ -111,7 +120,10 @@ def main() -> int:
     cache_dir = Path(args.cache_dir)
     results_dir = Path(args.results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
-    symbols = [symbol.strip() for symbol in args.symbols.split(",") if symbol.strip()]
+    if args.symbols.strip().lower() == "all":
+        symbols = list(CANDIDATES)
+    else:
+        symbols = [symbol.strip() for symbol in args.symbols.split(",") if symbol.strip()]
     bars, daily_index = _daily_bars(cache_dir, symbols)
     funding = _daily_funding(symbols, daily_index, cache_dir)
     eval_start = pd.Timestamp(args.start, tz="UTC") if args.start else daily_index.min()

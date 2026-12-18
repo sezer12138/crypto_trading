@@ -24,7 +24,9 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
 - Full test suite: `pytest tests/ -q` (includes 26 contract-engine tests in
-  `tests/test_contract_backtest.py` and 7 Turtle tests in `tests/test_turtle.py`).
+  `tests/test_contract_backtest.py`, 8 Turtle tests in `tests/test_turtle.py`, and 8 factor-zoo
+  tests in `tests/test_factor_zoo.py`, and 6 factor-portfolio tests in
+  `tests/test_factor_portfolio.py`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 - Medium/high-frequency research lives in `src/hf/`; the current candidate is a 70% BTC+ETH
   delta-neutral carry + 30% walk-forward VWAP-dip event ensemble (report:
@@ -115,8 +117,17 @@ python scripts/hf_contract_engine_rerun.py
 # Fallback fetch from Binance public monthly archives if the REST API is blocked
 python scripts/fetch_hf_archives.py --start-month 2019-01 --end-month 2026-11
 
-# Turtle Systems 1 and 2 on the 20-perp daily universe
+# Default Turtle factor: BTC/ETH/SOL; pass --symbols all for the 20-perp universe
 python scripts/backtest_turtle.py
+
+# Nine newly mined Turtle-style factors (2026-12-18); writes factor_zoo_summary.json
+python scripts/backtest_factor_zoo.py
+
+# Fit the ten-factor linear-regression portfolio on dev and evaluate OOS
+python scripts/backtest_factor_portfolio.py
+
+# Build the five-year HTML/Markdown report for the current default portfolio
+python scripts/build_factor_portfolio_report.py
 
 # Rejected-stream research scripts (order-flow, carry, lead-lag, reversal)
 python scripts/hf_orderflow.py --intervals 1h,15m,5m,4h
@@ -154,6 +165,8 @@ pytest tests/ -v -m "not slow and not integration"
 pytest tests/test_risk_management.py::TestStopLoss -v   # Single test class
 pytest tests/test_contract_backtest.py -q              # Margin-aware perp contract engine
 pytest tests/test_turtle.py -q                          # Turtle signal/stop/unit tests
+pytest tests/test_factor_zoo.py -q                      # Nine factor-zoo builders
+pytest tests/test_factor_portfolio.py -q                # Linear-regression ten-factor blend
 
 # Format
 black src/ tests/ scripts/ run_backtest.py --line-length 100
@@ -325,7 +338,9 @@ Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by
   Wilder ATR N, unit sizing, pyramiding, 2N + channel stops, and shared 12-unit portfolio cap.
   It emits causal weights + a stop-price schedule for the engine; use
   `rebalance_policy="on_change"` so only entries/adds/exits trade. System 1 is 20/10 with a
-  one-shot winner-skip approximation; System 2 is 55/20 without the filter.
+  one-shot winner-skip approximation; System 2 is 55/20 without the filter. The default factor
+  universe is `TURTLE_DEFAULT_UNIVERSE = (BTCUSDT, ETHUSDT, SOLUSDT)`; the 20-perp universe
+  remains available with `--symbols all`.
 - Tests: `tests/test_contract_backtest.py`, `tests/test_turtle.py`.
 - Engine options added for Turtle: explicit `stop_prices` DataFrames (absolute levels active
   the next bar; incompatible with percentage stop settings) and `RebalancePolicy.ON_CHANGE`.
@@ -334,6 +349,51 @@ Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by
   adverse-extreme test because OHLC data has no multi-asset intrabar path. There are no tiered
   margin tables, ADL, insurance fund, mark/index-price split, or margin-portfolio netting.
   Read the limitations section in `PERP_CONTRACT_BACKTEST.md` before interpreting results.
+
+### Factor Zoo (`src/perp_backtest/factor_zoo.py`, 2026-12-18)
+
+- Nine additional Turtle-style factors selected from a six-agent mining round:
+  `spot_perp_carry`, `triple_reversion_flow`, `quality_momentum_lowvol`, `regime_trend_blend`,
+  `low_beta_trend`, `multihorizon_trend`, `keltner_breakout`, `dual_momentum`, and
+  `range_expansion`. All nine have full-sample Sharpe >1.5 under the real contract engine.
+- `build_factor_weights(name, bars, taker_buy_share=None)` dispatches the builders.
+  `scripts/backtest_factor_zoo.py` loads daily perp/funding/spot data, runs the engine, and
+  writes `results/factor_zoo_summary.json` plus per-factor weight/equity CSVs.
+- `FACTOR_MINING_REPORT.md` is the full report (rules, metrics, caveats). The mining screened
+  hundreds to thousands of configurations; full-sample Sharpe is in-sample selected, most OOS
+  Sharpe values are below 1.5, and trend variants are correlated. Do not present the table as
+  live performance. The spot-perp carry also overlaps the existing HF carry sleeve and uses a
+  synthetic spot leg in the same 5x cross-margin account.
+- Tests: `tests/test_factor_zoo.py`.
+
+### Factor Portfolio (`src/perp_backtest/factor_portfolio.py`, 2026-12-18)
+
+- **Current default strategy:** `DEFAULT_PORTFOLIO_METHOD = "bounded_recommended"`. The
+  committed weights are in `config/factor_portfolio_default.yaml` and load via
+  `load_default_portfolio_weights()`. It is the bounded 1%-50% ten-factor regression blend.
+- Combines the ten factor sleeves: `turtle` (equal-weight daily-return blend of System 1 and
+  System 2) plus the nine factor-zoo builders.
+- `fit_ols_weights` uses no-intercept OLS of a constant target on daily returns; its weight
+  direction is the maximum-Sharpe linear blend. The unconstrained fit gives 97.44% to
+  `spot_perp_carry` and is only a diagnostic.
+- `fit_bounded_sharpe_weights` solves the same Sharpe objective with long-only box constraints
+  (default 1% minimum, 50% maximum, sum 1). `simulate_daily_rebalanced_portfolio` adds a 5 bps
+  cost on factor-allocation turnover. `scripts/backtest_factor_portfolio.py` fits on
+  2020-2023 only and evaluates 2024-2026 frozen; outputs are
+  `results/factor_portfolio_summary.json`, `factor_portfolio_weights.csv`, and
+  `factor_portfolio_equity.csv`.
+- The recommended bounded portfolio has full Sharpe 2.84 and OOS Sharpe 1.66 after cost. The
+  unconstrained OLS portfolio has full Sharpe 8.72 but is almost entirely carry. The equal
+  weight benchmark is 1.96 full / 0.93 OOS. See `FACTOR_PORTFOLIO_REPORT.md`; OOS is
+  retrospective (the 50% cap sensitivity was inspected) and the underlying factors were
+  heavily screened. Not a live-ready allocation.
+- `scripts/build_factor_portfolio_report.py` writes the five-year report
+  (`FACTOR_PORTFOLIO_5Y_REPORT.md`, `results/factor_portfolio_5y_report.html` and
+  `results/factor_portfolio_5y_summary.json`). For 2021-12-01 -> 2026-11-30 the default
+  bounded portfolio has Sharpe 1.73, CAGR 16.94%, vol 9.27%, max DD -5.84% after the 5 bps
+  allocation-turnover cost. That window includes part of the fit period; the clean
+  2024-2026 OOS Sharpe is 1.66.
+- Tests: `tests/test_factor_portfolio.py`.
 
 ### Optimization Layer (`src/optimization/`, `scripts/`)
 
@@ -502,6 +562,11 @@ Four entry points:
   isolated/cross liquidation, margin rejection, mixed margin modes, and input validation.
 - `tests/test_turtle.py` — Turtle N/breakout/stop values, long and short units, 0.5N adds,
   shared portfolio cap, System 2 windows, contract-engine stop integration, invalid inputs.
+- `tests/test_factor_zoo.py` — nine factor names, prefix-causality for every builder, finite
+  weights/gross limits, carry neutrality and weekly refresh, Keltner/range state transitions,
+  low-beta long-only constraints.
+- `tests/test_factor_portfolio.py` — ten-sleeve contract, OLS/max-Sharpe equivalence, bounded
+  weights, daily-rebalance turnover cost, Turtle return-blend loader.
 - `tests/test_hf_event_carry.py` — VWAP-dip event weights, trend mask causality, walk-forward
   folds and carry/event blend validation.
 - `tests/test_hf_live.py` — combined testnet engine with fake spot/futures venues: carry/event
@@ -550,10 +615,11 @@ Four entry points:
   it is available as an opt-in research feature, not a recommended default.
 - Benchmark references are price returns without dividends; DIA is an ETF proxy for the Dow,
   not the index itself. Benchmark availability depends on the external Nasdaq quote API.
-- The Turtle strategy is a research implementation, not a validated live allocation. Under
-  classic 1%-per-unit sizing, a 12-unit cap, 5x cross margin, and the current 20-perp universe
-  (2020-01 -> 2026-11) it produced roughly 100% annualized volatility and -92% max drawdown.
-  See `TURTLE_STRATEGY.md` for its approximations and the lower-risk/majors sensitivity runs.
+- The Turtle strategy is a research implementation, not a validated live allocation. Its
+  default BTC/ETH/SOL Universe at 1%-per-unit sizing, 12-unit cap and 5x cross margin produced
+  roughly 70-75% annualized volatility and -64% to -75% max drawdown over 2020-01 -> 2026-11;
+  the optional 20-perp universe at the same settings reached about 100% volatility and -92%
+  drawdown. The three-major default was selected in-sample. See `TURTLE_STRATEGY.md`.
 - The live layer is spot-only, one symbol per process, and checks stops at poll granularity.
   It has no WebSocket execution, exchange-side bracket orders, or portfolio layer.
 - `src/perp/` is a long-only research backtester. It does not model margin, liquidation,

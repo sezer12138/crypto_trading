@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from perp_backtest import (  # noqa: E402
+    TURTLE_DEFAULT_UNIVERSE,
     ContractBacktestConfig,
     ContractBacktestEngine,
     ContractSpec,
@@ -19,6 +20,10 @@ from perp_backtest import (  # noqa: E402
     TurtleConfig,
     build_turtle_plan,
 )
+
+
+def test_turtle_default_factor_universe_is_three_majors():
+    assert TURTLE_DEFAULT_UNIVERSE == ("BTCUSDT", "ETHUSDT", "SOLUSDT")
 
 
 def _index(periods: int) -> pd.DatetimeIndex:

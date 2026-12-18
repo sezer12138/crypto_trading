@@ -1,10 +1,18 @@
-# Turtle Trading Strategy
+# Turtle Trading Strategy Factor
 
 Added 2026-12-17. The strategy is implemented in `src/perp_backtest/turtle.py`
 and runs through the margin-aware `ContractBacktestEngine` from the previous
 engine change. Its target weights and absolute stop prices are causal: a signal
 is evaluated at the close of daily bar `t` and the engine acts at the open of
 `t + 1`.
+
+> **Default factor universe (2026-12-18):** `BTCUSDT, ETHUSDT, SOLUSDT`, with
+> 1% equity risk per unit, 4 units per symbol and the shared 12-unit portfolio
+> cap. `scripts/backtest_turtle.py` uses this universe by default and runs both
+> System 1 (20/10, winner filter) and System 2 (55/20, no filter). Use
+> `--symbols all` for the broader 20-perp research universe. This is now the
+> default Turtle strategy factor; it is still a high-risk research strategy,
+> not a live-trading recommendation.
 
 ## Rules implemented
 
@@ -52,7 +60,10 @@ is evaluated at the close of daily bar `t` and the engine acts at the open of
 
 ## Backtest setup
 
-- **Universe:** the 20 `CANDIDATES` USDⓈ-M perps used by the HF research.
+- **Default universe:** `TURTLE_DEFAULT_UNIVERSE = (BTCUSDT, ETHUSDT, SOLUSDT)`.
+  The `--symbols all` comparison uses the 20 `CANDIDATES` USDⓈ-M perps from the
+  HF research. The default three-major choice was selected after seeing the
+  same in-sample backtest, so it is not an unbiased out-of-sample selection.
 - **Data:** Binance hourly archive caches resampled to UTC daily bars,
   2020-01-01 -> 2026-11-30. The public archive has a five-day hole in 2022 for
   some alts; the last observed OHLC is carried forward across at most five days.
@@ -74,12 +85,11 @@ is evaluated at the close of daily bar `t` and the engine acts at the open of
 Reproduce:
 
 ```bash
-# 20 perps, classic 1% risk per unit, both Turtle systems
+# Default Turtle factor: BTC/ETH/SOL, 1% risk per unit, both systems
 python scripts/backtest_turtle.py
 
-# BTC/ETH/SOL only
-python scripts/backtest_turtle.py \
-  --symbols BTCUSDT,ETHUSDT,SOLUSDT --prefix turtle_majors
+# Broader research universe (20 perps), kept as a comparison
+python scripts/backtest_turtle.py --symbols all --prefix turtle_all20
 
 # Half-risk variant
 python scripts/backtest_turtle.py --risk-per-unit 0.005 --prefix turtle_half_risk
@@ -93,7 +103,31 @@ liquidations, rejections, and a summary JSON.
 All numbers are net of fees, slippage, and funding, over the full 2020-01-01 ->
 2026-11-30 sample with $10,000 initial capital. Daily bars.
 
-### Classic 20-perp portfolio, 1% risk per unit
+### Default Turtle factor: BTC/ETH/SOL, 1% risk per unit
+
+| Metric | System 1 (20/10, filter) | System 2 (55/20, no filter) |
+|---|---:|---:|
+| Total return | +2,798.82% | +3,931.07% |
+| CAGR | 62.66% | 70.60% |
+| Annual volatility | 69.96% | 74.57% |
+| Sharpe | 1.04 | 1.09 |
+| Maximum drawdown | -75.39% | -63.85% |
+| Average / max gross leverage | 0.66x / 3.19x | 0.64x / 3.45x |
+| Average / max margin utilization | 13.2% / 63.9% | 12.9% / 69.1% |
+| Fills | 738 | 437 |
+| Liquidations / rejected orders | 0 / 0 | 0 / 0 |
+| Trading fees | $22,851.78 | $21,361.80 |
+| Funding paid | $119,957.74 | $206,648.09 |
+| Slippage cost (diagnostic) | $9,140.76 | $8,544.78 |
+
+**Main reading for the default:** returns and Sharpe are much better than the
+broad 20-perp universe, but this is a concentrated three-major portfolio with
+high volatility and deep drawdowns (roughly 64-75%, and about 70-75% annual
+volatility). The default is a factor choice for further research, not a
+levered, live-ready allocation. Funding and transaction costs are large in
+dollar terms because the account compounds to a much higher equity base.
+
+### Broad research universe: 20 perps (non-default), 1% risk per unit
 
 | Metric | System 1 (20/10, filter) | System 2 (55/20, no filter) |
 |---|---:|---:|
@@ -136,13 +170,11 @@ Yearly returns show how path-dependent this is:
 |---|---|---:|---:|---:|---:|---:|
 | 20 perps, 0.5% risk/unit | S1 | +259.68% | 20.32% | 55.08% | 0.61 | -61.16% |
 | 20 perps, 0.5% risk/unit | S2 | +571.69% | 31.68% | 57.27% | 0.77 | -66.87% |
-| BTC/ETH/SOL majors, 1% risk | S1 | +2,798.82% | 62.66% | 69.96% | 1.04 | -75.39% |
-| BTC/ETH/SOL majors, 1% risk | S2 | +3,931.07% | 70.60% | 74.57% | 1.09 | -63.85% |
 
-Halving unit risk lowers dollar drawdowns but not Sharpe, because leverage and
-correlation remain high. The three-major universe has much larger returns but
-is a more concentrated, selected sample; its drawdowns are still 64-75%. None
-of these rows is a recommendation to go live.
+Halving unit risk on the broad universe lowers dollar drawdowns but not Sharpe,
+because leverage and correlation remain high. The defaults now select the
+three-major universe; its drawdowns are still 64-75%. None of these rows is a
+recommendation to go live.
 
 ## Files
 
@@ -153,8 +185,9 @@ of these rows is a recommendation to go live.
   channel stop, engine integration, System 2, cap and validation tests.
 - `src/perp_backtest/engine.py` — explicit `stop_prices` schedules and
   `RebalancePolicy.ON_CHANGE` added to support this strategy.
-- Results: `results/turtle_summary.json`, `results/turtle_{s1,s2}_*`,
-  `results/turtle_majors_*`, `results/turtle_half_risk_*`.
+- Results: `results/turtle_summary.json` and `results/turtle_{s1,s2}_*` now
+  contain the default BTC/ETH/SOL factor; `results/turtle_all20_*` keeps the
+  earlier broad-universe run; `results/turtle_half_risk_*` is the sensitivity.
 
 ## Known differences from the original rules
 
@@ -167,5 +200,5 @@ of these rows is a recommendation to go live.
    limited correlated-market groups and direction-specific exposure.
 5. Daily bars and summed daily funding approximate intraday funding events.
 6. No contract-size rounding, exchange minimum notional, taxes, borrow, or
-   capacity/impact model. All perps are assumed equally tradable on the 20-name
-   current universe.
+   capacity/impact model. All perps are assumed equally tradable on the current
+   universe; the default three-major universe was selected in-sample.
