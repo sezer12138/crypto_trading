@@ -37,7 +37,9 @@ from hf.data import CANDIDATES  # noqa: E402
 BASE_URL = "https://data.binance.vision"
 INTERVAL = "1h"
 DAYS = 3650
-CARRY_SYMBOLS = ("BTCUSDT", "ETHUSDT")
+# BTC/ETH spot feeds the carry factor; SOL spot is needed by the built-in
+# Momentum strategy used as an optional portfolio sleeve.
+SPOT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "SOLUSDT")
 KLINE_COLUMNS = [
     "open",
     "high",
@@ -240,7 +242,7 @@ def main() -> int:
     cache_dir.mkdir(parents=True, exist_ok=True)
     print(
         f"Fetching {len(CANDIDATES)} perp kline + funding series and "
-        f"{len(CARRY_SYMBOLS)} spot kline series for {args.start_month}..{args.end_month}",
+        f"{len(SPOT_SYMBOLS)} spot kline series for {args.start_month}..{args.end_month}",
         flush=True,
     )
 
@@ -248,7 +250,7 @@ def main() -> int:
     for symbol in CANDIDATES:
         tasks.append(("klines", "perp", symbol))
         tasks.append(("funding", "funding", symbol))
-    for symbol in CARRY_SYMBOLS:
+    for symbol in SPOT_SYMBOLS:
         tasks.append(("klines", "spot", symbol))
 
     failures = []

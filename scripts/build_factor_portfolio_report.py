@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the five-year HTML/Markdown report for the default ten-factor portfolio.
+"""Build the five-year HTML/Markdown report for the legacy ten-factor portfolio.
 
-The default is the bounded 1%-50% linear-regression combination from
-``config/factor_portfolio_default.yaml``.  The report uses the saved
+The legacy baseline is the bounded 1%-50% linear-regression combination from
+``config/factor_portfolio_legacy_10.yaml``.  The report uses the saved
 after-cost daily equity series produced by ``scripts/backtest_factor_portfolio.py``.
 """
 
@@ -24,9 +24,9 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from hf.portfolio import series_metrics  # noqa: E402
 from perp_backtest.factor_portfolio import (  # noqa: E402
-    DEFAULT_PORTFOLIO_METHOD,
+    LEGACY_PORTFOLIO_METHOD,
     FACTOR_PORTFOLIO_NAMES,
-    load_default_portfolio_weights,
+    load_legacy_portfolio_weights,
     load_factor_returns,
 )
 
@@ -63,7 +63,7 @@ def _png(fig) -> str:
 def _equity_chart(returns_window: pd.DataFrame) -> str:
     fig, ax = plt.subplots(figsize=(11, 4.6))
     labels = {
-        "bounded_recommended": "Default bounded 10-factor",
+        "bounded_recommended": "Legacy bounded 10-factor",
         "ols_unconstrained": "OLS unconstrained (97.4% carry)",
         "equal_weight": "Equal weight",
     }
@@ -91,7 +91,7 @@ def _drawdown_chart(returns: pd.Series) -> str:
     ax.fill_between(drawdown.index, drawdown * 100.0, 0.0, color="#c0392b", alpha=0.35)
     ax.plot(drawdown.index, drawdown * 100.0, color="#922b21", linewidth=1.0)
     ax.set_ylabel("Drawdown (%)")
-    ax.set_title("Default bounded ten-factor portfolio — drawdown")
+    ax.set_title("Legacy bounded ten-factor portfolio — drawdown")
     ax.grid(alpha=0.2)
     fig.autofmt_xdate()
     return _png(fig)
@@ -102,7 +102,7 @@ def _weights_chart(weights: pd.Series) -> str:
     fig, ax = plt.subplots(figsize=(9.5, 4.6))
     ax.barh(ordered.index, ordered.to_numpy() * 100.0, color="#0b6e99")
     ax.set_xlabel("Portfolio weight (%)")
-    ax.set_title("Default ten-factor portfolio weights")
+    ax.set_title("Legacy ten-factor portfolio weights")
     ax.grid(axis="x", alpha=0.2)
     return _png(fig)
 
@@ -150,9 +150,9 @@ def main() -> int:
     returns = equity.pct_change().dropna()
     start, end = _window(equity)
     window = returns.loc[start:end]
-    default_returns = window[DEFAULT_PORTFOLIO_METHOD]
+    default_returns = window[LEGACY_PORTFOLIO_METHOD]
     metrics = _metrics(default_returns)
-    weights = load_default_portfolio_weights()
+    weights = load_legacy_portfolio_weights()
     factor_returns = load_factor_returns(results_dir).loc[start:end]
     weighted = factor_returns.mul(weights, axis=1)
 
@@ -189,7 +189,7 @@ def main() -> int:
         comparison[method] = _metrics(window[method])
 
     summary = {
-        "default_method": DEFAULT_PORTFOLIO_METHOD,
+        "legacy_method": LEGACY_PORTFOLIO_METHOD,
         "window": [str(start.date()), str(end.date())],
         "days": int(len(default_returns)),
         "metrics": metrics,
@@ -238,7 +238,7 @@ def main() -> int:
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Default Ten-Factor Portfolio — Five-Year Report</title>
+<title>Legacy Ten-Factor Portfolio — Five-Year Report</title>
 <style>
 body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0;
   background: #f5f7fa; color: #1f2937; }}
@@ -267,18 +267,18 @@ code {{ background: #f1f5f9; padding: 2px 5px; border-radius: 4px; }}
 </head>
 <body>
 <main>
-<h1>Default Ten-Factor Linear-Regression Portfolio</h1>
+<h1>Legacy Ten-Factor Linear-Regression Portfolio</h1>
 <div class="sub">Five-year historical backtest · {start.date()} to {end.date()} ·
 {len(default_returns)} daily observations · after 5 bps allocation-turnover cost</div>
-<div class="note"><b>Default strategy:</b> bounded 1%-50% ten-factor linear-regression portfolio
-from <code>config/factor_portfolio_default.yaml</code>. Weights were fitted on
+<div class="note"><b>Legacy baseline:</b> bounded 1%-50% ten-factor linear-regression portfolio
+from <code>config/factor_portfolio_legacy_10.yaml</code>. Weights were fitted on
 2020-01-01 → 2023-12-31 and frozen for the rest of the sample. This five-year window includes
 part of the fitting period (2021-12 → 2023-12) and the OOS period (2024 → 2026); it is not a
 purely out-of-sample report. The 2024-01-01 → 2026-11-30 OOS Sharpe is 1.66.</div>
 <div class="cards">{metric_cards}</div>
 <h2>Equity and drawdown</h2>
 <img src="data:image/png;base64,{equity_chart}" alt="Equity curves">
-<p class="small">The default bounded portfolio is shown with the unconstrained OLS diagnostic
+<p class="small">The legacy bounded portfolio is shown with the unconstrained OLS diagnostic
 and an equal-weight ten-factor benchmark. All series use saved after-cost daily returns.</p>
 <img src="data:image/png;base64,{drawdown_chart}" alt="Drawdown">
 <h2>Yearly returns</h2>
@@ -287,8 +287,8 @@ and an equal-weight ten-factor benchmark. All series use saved after-cost daily 
 <p class="small">2021 contains only December because the window starts on 2021-12-01.</p>
 <h2>Monthly returns (%)</h2>
 {monthly_html}
-<h2>Default weights</h2>
-<img src="data:image/png;base64,{weights_chart}" alt="Default weights">
+<h2>Legacy weights</h2>
+<img src="data:image/png;base64,{weights_chart}" alt="Legacy weights">
 <table><thead><tr><th>Factor</th><th>Weight</th><th>Standalone 5y Sharpe</th>
 <th>Weighted contribution (sum daily w*r, %)</th></tr></thead>
 <tbody>{factors_html}</tbody></table>
@@ -318,10 +318,10 @@ See <code>FACTOR_PORTFOLIO_REPORT.md</code> for the full methodology.</p>
     html_out.write_text(html)
 
     md = (
-        f"""# Default Ten-Factor Portfolio — Five-Year Backtest Report
+        f"""# Legacy Ten-Factor Portfolio — Five-Year Backtest Report
 
 Window: **{start.date()} → {end.date()}** ({len(default_returns)} daily observations).
-Default strategy: `bounded_recommended` from `config/factor_portfolio_default.yaml`.
+Legacy baseline: `bounded_recommended` from `config/factor_portfolio_legacy_10.yaml`.
 All numbers are after the 5 bps daily allocation-turnover cost.
 
 | Metric | Value |
@@ -348,7 +348,7 @@ All numbers are after the 5 bps daily allocation-turnover cost.
 
 2021 contains only December because the window starts on 2021-12-01.
 
-## Default weights and five-year factor diagnostics
+## Legacy weights and five-year factor diagnostics
 
 | Factor | Weight | Standalone 5y Sharpe | Weighted contribution (sum daily w*r, %) |
 |---|---:|---:|---:|

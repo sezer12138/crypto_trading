@@ -1,4 +1,4 @@
-"""Tests for the linear-regression combination of the ten factor sleeves."""
+"""Tests for the factor-return loader and legacy linear-regression portfolio."""
 
 from __future__ import annotations
 
@@ -13,13 +13,18 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from perp_backtest.factor_portfolio import (  # noqa: E402
     DEFAULT_PORTFOLIO_METHOD,
+    EXTENDED_FACTOR_PORTFOLIO_NAMES,
     FACTOR_PORTFOLIO_NAMES,
+    LEGACY_PORTFOLIO_METHOD,
+    MOMENTUM_FACTOR,
     fit_bounded_sharpe_weights,
     fit_ols_weights,
     load_factor_returns,
     load_default_portfolio_weights,
+    load_legacy_portfolio_weights,
     simulate_daily_rebalanced_portfolio,
 )
+from perp_backtest.factor_optimizer import CLUSTER_CAPS, FACTOR_CLUSTERS  # noqa: E402
 
 
 def _returns(periods: int = 240, seed: int = 4) -> pd.DataFrame:
@@ -48,11 +53,19 @@ def test_factor_portfolio_has_ten_unique_sleeves():
 
 def test_committed_default_weights_are_valid_and_complete():
     weights = load_default_portfolio_weights()
-    assert list(weights.index) == list(FACTOR_PORTFOLIO_NAMES)
+    assert list(weights.index) == list(EXTENDED_FACTOR_PORTFOLIO_NAMES)
     assert abs(weights.sum() - 1.0) < 1e-9
-    assert (weights >= 0.01 - 1e-12).all()
-    assert (weights <= 0.50 + 1e-12).all()
-    assert DEFAULT_PORTFOLIO_METHOD == "bounded_recommended"
+    assert (weights >= 0).all()
+    for cluster, names in FACTOR_CLUSTERS.items():
+        assert weights[list(names)].sum() <= CLUSTER_CAPS[cluster] + 1e-7
+    assert DEFAULT_PORTFOLIO_METHOD == "walk_forward_cluster_vol_target"
+
+    legacy = load_legacy_portfolio_weights()
+    assert list(legacy.index) == list(FACTOR_PORTFOLIO_NAMES)
+    assert abs(legacy.sum() - 1.0) < 1e-9
+    assert (legacy >= 0.01 - 1e-12).all()
+    assert (legacy <= 0.50 + 1e-12).all()
+    assert LEGACY_PORTFOLIO_METHOD == "bounded_recommended"
 
 
 def test_ols_weights_match_max_sharpe_direction():
@@ -98,3 +111,9 @@ def test_load_factor_returns_builds_turtle_average(tmp_path):
     returns = load_factor_returns(tmp_path)
     assert list(returns.columns) == list(FACTOR_PORTFOLIO_NAMES)
     assert np.isclose(returns["turtle"].iloc[1], 0.5 * (0.01 + 0.02))
+    pd.DataFrame({"equity": [100, 100, 101, 101]}, index=index).to_csv(
+        tmp_path / "factor_momentum_equity.csv"
+    )
+    extended = load_factor_returns(tmp_path, include_momentum=True)
+    assert list(extended.columns) == list(EXTENDED_FACTOR_PORTFOLIO_NAMES)
+    assert extended[MOMENTUM_FACTOR].iloc[2] > 0.0

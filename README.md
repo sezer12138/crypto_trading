@@ -2,7 +2,7 @@
 
 中高频加密货币交易策略回测系统，支持 BTC/ETH/SOL 的历史数据获取、策略回测和收益可视化。
 
-> **当前默认策略（2026-12-18）：十因子线性回归组合。** 默认使用 1%-50% 权重约束的 `bounded_recommended` 版本，权重固定记录在 `config/factor_portfolio_default.yaml`：carry 50%、triple_reversion_flow 20.5%、range_expansion 8.6%、regime_trend_blend 8.3%、dual_momentum 5.3%、quality_momentum_lowvol 2.5%、low_beta_trend 1.8%，其余四个因子各 1%。最近 5 年（2021-12-01 → 2026-11-30）回测 Sharpe 1.73、CAGR 16.94%、最大回撤 -5.84%；这是扣除了每日 5 bps 权重换手成本后的结果。报告见 [FACTOR_PORTFOLIO_5Y_REPORT.md](FACTOR_PORTFOLIO_5Y_REPORT.md) / [HTML](results/factor_portfolio_5y_report.html)。详见 [FACTOR_PORTFOLIO_REPORT.md](FACTOR_PORTFOLIO_REPORT.md)。
+> **当前默认策略（2026-12-18）：11 因子 cluster-capped walk-forward 组合。** 四簇 risk budget：carry 上限 50%、trend 50%（含 Momentum）、reversal/flow 25%、low-beta 10%；簇内 ERC + Ledoit-Wolf shrinkage，簇间 capped max Sharpe，100 次 block bootstrap，10% causal vol target。Walk-forward（2022-01-01 → 2026-11-30，10 折，扣 5 bps）Sharpe **1.851**、CAGR 19.44%、年化波动 9.86%、最大回撤 -6.31%；CPCV 中位 Sharpe 2.65、DSR(N=100) p=0.034。默认配置见 `config/factor_portfolio_default.yaml`，报告见 [FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md](FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md)。旧 10 因子线性回归版保留为 legacy baseline。
 
 ## 🆕 中高频事件策略（Carry-Anchored Event Strategy，2026-12 研究）
 
@@ -90,12 +90,15 @@ python scripts/run_hf_dashboard.py --config config/hf_testnet.yaml --port 8765
 
 ## 🧮 10 因子线性回归组合
 
-把默认 Turtle 因子（System 1/2 日收益等权平均）和上面 9 个因子做成 fund-of-factors，权重只用 2020-01 → 2023-12 拟合，2024-01 → 2026-11 冻结验证。
+旧版把默认 Turtle 因子（System 1/2 日收益等权平均）和上面 9 个因子做成 fund-of-factors，权重只用 2020-01 → 2023-12 拟合，2024-01 → 2026-11 冻结验证。该版本现保留为 legacy baseline。
 
 - **纯 OLS 回归**（无截距、目标为常数收益向量）等价于最大夏普线性组合：它给出 `spot_perp_carry` 97.44%，全样本 Sharpe 8.72 / OOS 10.11；数学最优但几乎是单一 carry，不是有意义的十因子组合。
-- **推荐默认：带约束的线性回归组合**（每个因子最少 1%、最多 50%、权重和 1）。全样本 Sharpe **2.84**、CAGR 39.18%、年化波动 11.89%、最大回撤 -6.63%；OOS Sharpe **1.66**、OOS CAGR 15.89%、OOS 最大回撤 -5.84%（已扣每日再平衡的 5 bps 权重换手成本）。
-- 推荐权重：carry 50.0%、triple_reversion_flow 20.5%、range_expansion 8.6%、regime_trend_blend 8.3%、dual_momentum 5.3%、quality_momentum_lowvol 2.5%、low_beta_trend 1.8%，其余 4 个因子各 1.0%。
+- **旧版默认（legacy）：带约束的线性回归组合**（每个因子最少 1%、最多 50%、权重和 1）。全样本 Sharpe **2.84**、CAGR 39.18%、年化波动 11.89%、最大回撤 -6.63%；OOS Sharpe **1.66**、OOS CAGR 15.89%、OOS 最大回撤 -5.84%（已扣每日再平衡的 5 bps 权重换手成本）。
+- 旧版权重：carry 50.0%、triple_reversion_flow 20.5%、range_expansion 8.6%、regime_trend_blend 8.3%、dual_momentum 5.3%、quality_momentum_lowvol 2.5%、low_beta_trend 1.8%，其余 4 个因子各 1.0%。
 - 等权十因子基准全样本 Sharpe 1.96 / OOS 0.93；回归组合明显更好，但 OOS 远低于样本内 3.51，且底层因子本身经过大量筛选，不能当作无偏前瞻业绩。
+- **Momentum 加入测试**：把仓库内置 `MomentumStrategy`（BTC/ETH/SOL 现货 1h、1500h 趋势过滤 + 30% 波动目标）作为第 11 个 sleeve 重新拟合。当时 1%-50% 约束下 momentum 只拿到 1% 下限，Sharpe 几乎不变（2.840→2.842）；去掉 1% 下限后它拿到 8.69%，Sharpe 小幅升到 2.977，但 CAGR 降 3.56pp。后来采用 cluster/walk-forward 优化后，11 因子版成为当前默认。详见 [FACTOR_PORTFOLIO_MOMENTUM_REPORT.md](FACTOR_PORTFOLIO_MOMENTUM_REPORT.md)。
+- **组合方法调研**：对比了 1/N、逆波动率、ERC、最小方差、最大分散化、HRP 和约束最大夏普，并整理了 shrink covariance、resampled optimization、HRP/NCO、Black-Litterman、vol targeting 等方法。见 [FACTOR_COMBINATION_METHODS_RESEARCH.md](FACTOR_COMBINATION_METHODS_RESEARCH.md)。
+- **当前默认：11 因子稳健优化版**：carry/趋势/反转/low-beta 四簇 risk budget，簇内 ERC，Ledoit-Wolf shrinkage 协方差 + capped max Sharpe + 100 次 block bootstrap，10% causal vol target，expanding walk-forward（2022-01 起，10 折，5 bps 换手成本）。最终 walk-forward Sharpe **1.851**、CAGR 19.44%、波动 9.86%、最大回撤 -6.31%；CPCV 15 条路径中位 Sharpe 2.65、最低 0.99；DSR N=100 时 z=1.83 / p=0.034。默认配置见 `config/factor_portfolio_default.yaml`；旧 10 因子配置移到 `config/factor_portfolio_legacy_10.yaml`。详见 [FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md](FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md)。
 
 完整方法、权重、成本假设和局限见 [FACTOR_PORTFOLIO_REPORT.md](FACTOR_PORTFOLIO_REPORT.md)。复跑：`python scripts/backtest_factor_portfolio.py`；实现位于 `src/perp_backtest/factor_portfolio.py`。
 
@@ -112,11 +115,15 @@ crypto_trading/
 ├── TURTLE_STRATEGY.md           # 海龟策略规则与回测结果
 ├── FACTOR_MINING_REPORT.md      # 9 个海龟式因子的多 agent 挖掘报告
 ├── FACTOR_PORTFOLIO_REPORT.md   # 10 因子线性回归组合报告
-├── FACTOR_PORTFOLIO_5Y_REPORT.md # 默认组合最近 5 年回测报告
+├── FACTOR_PORTFOLIO_5Y_REPORT.md # 旧版 10 因子组合最近 5 年报告（legacy）
+├── FACTOR_PORTFOLIO_MOMENTUM_REPORT.md # 加入 Momentum 因子的对比测试
+├── FACTOR_COMBINATION_METHODS_RESEARCH.md # 多因子组合方法调研
+├── FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md # 11 因子 cluster/walk-forward 优化报告
 │
 ├── config/
 │   ├── settings.yaml           # 配置文件
-│   └── factor_portfolio_default.yaml # 默认 10 因子组合权重
+│   ├── factor_portfolio_default.yaml # 当前默认 11 因子优化策略配置
+│   └── factor_portfolio_legacy_10.yaml # 旧版 10 因子组合权重
 │
 ├── src/                         # 源代码
 │   ├── main.py                 # 实时数据获取主入口

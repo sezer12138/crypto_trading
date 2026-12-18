@@ -1,14 +1,16 @@
-# Linear-Regression Portfolio of the Ten Turtle-Style Factors
+# Legacy Ten-Factor Linear-Regression Portfolio
 
 Date: 2026-12-18. This report combines the default Turtle factor with the nine
 factors in `src/perp_backtest/factor_zoo.py`.
 
-**Current default strategy:** the `bounded_recommended` 1%-50% constrained
-portfolio is now the default ten-factor strategy. Its committed weights are in
-`config/factor_portfolio_default.yaml`; `DEFAULT_PORTFOLIO_METHOD` in
-`src/perp_backtest/factor_portfolio.py` points to it. The five-year report is
+**Historical legacy baseline:** the `bounded_recommended` 1%-50% constrained
+ten-factor portfolio was the default until 2026-12-18. Its frozen weights are
+now in `config/factor_portfolio_legacy_10.yaml`; `LEGACY_PORTFOLIO_METHOD` in
+`src/perp_backtest/factor_portfolio.py` identifies it. The current default is
+the optimized eleven-factor walk-forward strategy in
+`FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md`. The legacy five-year report is
 `FACTOR_PORTFOLIO_5Y_REPORT.md` (HTML: `results/factor_portfolio_5y_report.html`).
-Over 2021-12-01 -> 2026-11-30 that default returned Sharpe **1.73**, CAGR
+Over 2021-12-01 -> 2026-11-30 the legacy portfolio returned Sharpe **1.73**, CAGR
 **16.94%**, annual vol **9.27%**, max drawdown **-5.84%**, total return
 **+118.76%** after the 5 bps daily allocation-turnover cost.
 

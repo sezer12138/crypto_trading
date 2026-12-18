@@ -1,25 +1,79 @@
-# Current default strategy: ten-factor linear-regression portfolio.
-# Weights were fitted on 2020-01-01 -> 2023-12-31 with a long-only box
-# constraint (minimum 1%, maximum 50%, sum 1) and frozen for 2024-01-01 ->
-# 2026-11-30.  The sleeve returns are daily, after each factor's own costs.
-# Allocation rebalancing is daily with a 5 bps cost on weight turnover.
-name: ten_factor_linear_regression
-method: bounded_sharpe
-fit_period: [2020-01-01, 2023-12-31]
-oos_period: [2024-01-01, 2026-11-30]
-rebalance: daily
+# Current default: optimized eleven-factor portfolio.
+# Cluster risk budget + Ledoit-Wolf shrinkage + ERC + capped max Sharpe +
+# circular block bootstrap + causal 10% volatility target, validated by
+# expanding walk-forward, purged CPCV and a deflated Sharpe diagnostic.
+name: optimized_11_cluster_walkforward
+method: walk_forward_cluster_vol_target
+as_of: 2026-11-30
 allocation_cost_bps: 5.0
-min_weight: 0.01
-max_weight: 0.50
-turtle_definition: 0.5 * System1 daily return + 0.5 * System2 daily return
+
+clusters:
+  carry: [spot_perp_carry]
+  trend:
+    - turtle
+    - quality_momentum_lowvol
+    - regime_trend_blend
+    - multihorizon_trend
+    - keltner_breakout
+    - dual_momentum
+    - range_expansion
+    - momentum
+  reversal_flow: [triple_reversion_flow]
+  low_beta: [low_beta_trend]
+
+cluster_caps:
+  carry: 0.50
+  trend: 0.50
+  reversal_flow: 0.25
+  low_beta: 0.10
+
+covariance: ledoit_wolf_scaled_identity
+within_cluster: erc
+between_cluster: capped_max_sharpe
+bootstrap:
+  n_boot: 100
+  block_length: 20
+  seed: 42
+
+walk_forward:
+  first_test: 2022-01-01
+  step_months: 6
+  expanding: true
+  n_folds: 10
+
+volatility_target:
+  target_vol: 0.10
+  lookback: 60
+  lower_scale: 0.5
+  upper_scale: 1.5
+
+# Base weights before the daily causal volatility scaling; this is the
+# last-fold (trained through 2026-06-30, applied 2026-07-01 -> 2026-11-30)
+# allocation snapshot.  The live target is weights * volatility scale.
 weights:
-  turtle: 0.01
+  turtle: 0.015440200286590619
+  spot_perp_carry: 0.4999999999999999
+  triple_reversion_flow: 0.23032128630537632
+  quality_momentum_lowvol: 0.017233508270109662
+  regime_trend_blend: 0.03313544059426329
+  low_beta_trend: 0.037364838672128003
+  multihorizon_trend: 0.009123269553621381
+  keltner_breakout: 0.00953230544722227
+  dual_momentum: 0.038688039024985486
+  range_expansion: 0.03646814017310525
+  momentum: 0.07269297167259772
+
+average_walk_forward_weights:
+  turtle: 0.016607737679799856
   spot_perp_carry: 0.5
-  triple_reversion_flow: 0.20534578838020254
-  quality_momentum_lowvol: 0.02498086292283272
-  regime_trend_blend: 0.08326079842357076
-  low_beta_trend: 0.01756782682339684
-  multihorizon_trend: 0.01
-  keltner_breakout: 0.01
-  dual_momentum: 0.05261818016872918
-  range_expansion: 0.086226543281268
+  triple_reversion_flow: 0.20099675561243682
+  quality_momentum_lowvol: 0.018382415158979266
+  regime_trend_blend: 0.037605088804967324
+  low_beta_trend: 0.04091216843011901
+  multihorizon_trend: 0.009786830670165602
+  keltner_breakout: 0.01016826021200533
+  dual_momentum: 0.043629171644782756
+  range_expansion: 0.03810922732895574
+  momentum: 0.08380234445778834
+
+last_volatility_scale: 1.5

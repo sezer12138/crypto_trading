@@ -25,8 +25,9 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
 - Full test suite: `pytest tests/ -q` (includes 26 contract-engine tests in
   `tests/test_contract_backtest.py`, 8 Turtle tests in `tests/test_turtle.py`, and 8 factor-zoo
-  tests in `tests/test_factor_zoo.py`, and 6 factor-portfolio tests in
-  `tests/test_factor_portfolio.py`).
+  tests in `tests/test_factor_zoo.py`, 6 factor-portfolio tests in
+  `tests/test_factor_portfolio.py`, and 8 factor-optimizer tests in
+  `tests/test_factor_optimizer.py`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 - Medium/high-frequency research lives in `src/hf/`; the current candidate is a 70% BTC+ETH
   delta-neutral carry + 30% walk-forward VWAP-dip event ensemble (report:
@@ -129,6 +130,14 @@ python scripts/backtest_factor_portfolio.py
 # Build the five-year HTML/Markdown report for the current default portfolio
 python scripts/build_factor_portfolio_report.py
 
+# Optional eleventh sleeve: built-in Momentum on BTC/ETH/SOL spot 1h
+python scripts/build_momentum_factor.py
+python scripts/evaluate_momentum_addition.py
+
+# Walk-forward 11-factor robust optimization: cluster risk budgets, shrinkage,
+# bootstrap, 10% causal volatility target, CPCV and DSR
+python scripts/optimize_factor_portfolio.py
+
 # Rejected-stream research scripts (order-flow, carry, lead-lag, reversal)
 python scripts/hf_orderflow.py --intervals 1h,15m,5m,4h
 python scripts/hf_carry.py --mode all --output-prefix hf_carry --results-dir results
@@ -167,6 +176,7 @@ pytest tests/test_contract_backtest.py -q              # Margin-aware perp contr
 pytest tests/test_turtle.py -q                          # Turtle signal/stop/unit tests
 pytest tests/test_factor_zoo.py -q                      # Nine factor-zoo builders
 pytest tests/test_factor_portfolio.py -q                # Linear-regression ten-factor blend
+pytest tests/test_factor_optimizer.py -q                # Cluster/walk-forward optimizer
 
 # Format
 black src/ tests/ scripts/ run_backtest.py --line-length 100
@@ -368,9 +378,13 @@ Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by
 
 ### Factor Portfolio (`src/perp_backtest/factor_portfolio.py`, 2026-12-18)
 
-- **Current default strategy:** `DEFAULT_PORTFOLIO_METHOD = "bounded_recommended"`. The
-  committed weights are in `config/factor_portfolio_default.yaml` and load via
-  `load_default_portfolio_weights()`. It is the bounded 1%-50% ten-factor regression blend.
+- **Current default strategy:** `DEFAULT_PORTFOLIO_METHOD = "walk_forward_cluster_vol_target"`
+  (see Factor Optimizer below). `config/factor_portfolio_default.yaml` describes the optimized
+  eleven-factor strategy; `load_default_portfolio_weights()` returns its final-fold base
+  weights before the daily volatility scale.
+- **Legacy baseline:** `LEGACY_PORTFOLIO_METHOD = "bounded_recommended"` and
+  `config/factor_portfolio_legacy_10.yaml`, loaded by `load_legacy_portfolio_weights()`. It is
+  the previous 1%-50% ten-factor static regression blend.
 - Combines the ten factor sleeves: `turtle` (equal-weight daily-return blend of System 1 and
   System 2) plus the nine factor-zoo builders.
 - `fit_ols_weights` uses no-intercept OLS of a constant target on daily returns; its weight
@@ -378,22 +392,53 @@ Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by
   `spot_perp_carry` and is only a diagnostic.
 - `fit_bounded_sharpe_weights` solves the same Sharpe objective with long-only box constraints
   (default 1% minimum, 50% maximum, sum 1). `simulate_daily_rebalanced_portfolio` adds a 5 bps
-  cost on factor-allocation turnover. `scripts/backtest_factor_portfolio.py` fits on
+  cost on factor-allocation turnover. The legacy `scripts/backtest_factor_portfolio.py` fits on
   2020-2023 only and evaluates 2024-2026 frozen; outputs are
   `results/factor_portfolio_summary.json`, `factor_portfolio_weights.csv`, and
   `factor_portfolio_equity.csv`.
-- The recommended bounded portfolio has full Sharpe 2.84 and OOS Sharpe 1.66 after cost. The
+- The legacy bounded portfolio has full Sharpe 2.84 and OOS Sharpe 1.66 after cost. The
   unconstrained OLS portfolio has full Sharpe 8.72 but is almost entirely carry. The equal
   weight benchmark is 1.96 full / 0.93 OOS. See `FACTOR_PORTFOLIO_REPORT.md`; OOS is
   retrospective (the 50% cap sensitivity was inspected) and the underlying factors were
   heavily screened. Not a live-ready allocation.
-- `scripts/build_factor_portfolio_report.py` writes the five-year report
+- `scripts/build_factor_portfolio_report.py` writes the legacy five-year report
   (`FACTOR_PORTFOLIO_5Y_REPORT.md`, `results/factor_portfolio_5y_report.html` and
-  `results/factor_portfolio_5y_summary.json`). For 2021-12-01 -> 2026-11-30 the default
+  `results/factor_portfolio_5y_summary.json`). For 2021-12-01 -> 2026-11-30 the legacy
   bounded portfolio has Sharpe 1.73, CAGR 16.94%, vol 9.27%, max DD -5.84% after the 5 bps
   allocation-turnover cost. That window includes part of the fit period; the clean
   2024-2026 OOS Sharpe is 1.66.
+- Momentum sleeve: `load_factor_returns(..., include_momentum=True)` appends
+  `MOMENTUM_FACTOR` from `results/factor_momentum_equity.csv` (`EXTENDED_FACTOR_PORTFOLIO_NAMES`).
+  `scripts/build_momentum_factor.py` reconstructs the built-in `MomentumStrategy` on BTC/ETH/SOL
+  spot 1h with the default 1500h trend filter and 30% vol target. `scripts/evaluate_momentum_addition.py`
+  refits the same 1%-50% constrained blend: Momentum gets the 1% floor and Sharpe is essentially
+  unchanged (2.840 -> 2.842). Without the 1% floor it earns 8.69% and Sharpe rises to 2.977
+  (OOS 1.815), but CAGR falls from 36.33% to 32.77% and three old sleeves go to zero. That test
+  predates the robust optimizer's promotion of the eleven-factor version; see
+  `FACTOR_PORTFOLIO_MOMENTUM_REPORT.md`.
+- Method review: `FACTOR_COMBINATION_METHODS_RESEARCH.md` covers 1/N, inverse-vol, ERC,
+  min-variance, max-diversification, HRP, shrinkage covariance, resampled optimization,
+  Black-Litterman, vol targeting and validation. Its quick diagnostic shows risk-based methods
+  outperform the capped default in Sharpe mainly because they load 74%-99% on carry.
 - Tests: `tests/test_factor_portfolio.py`.
+
+### Factor Optimizer (`src/perp_backtest/factor_optimizer.py`, 2026-12-18)
+
+- Implements the recommended robust pipeline for the eleven sleeves: four clusters
+  (`carry`, `trend` including `momentum`, `reversal_flow`, `low_beta`) with caps
+  (50/50/25/10), Ledoit-Wolf shrunk covariance, within-cluster ERC, capped cluster max Sharpe,
+  circular block-bootstrap averaging (100 draws, 20-day blocks), and a causal 10% volatility
+  target (trailing 60-day vol, scale 0.5-1.5).
+- `walk_forward_folds` uses expanding training, first test 2022-01-01, six-month steps. The
+  final walk-forward (after 5 bps allocation cost) has Sharpe 1.851, CAGR 19.44%, vol 9.86%,
+  max DD -6.31%. The no-vol-target version is 1.810. CPCV (6 blocks, 2 test, 5-day purge, 15
+  paths) median Sharpe 2.65 / min 0.99. DSR with N=100 is z=1.83, p=0.034; N=200 is borderline
+  (p=0.058). See `FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md`.
+- **Current default:** this optimized eleven-factor pipeline is promoted to the default.
+  `config/factor_portfolio_default.yaml` records its clusters, caps, bootstrap, walk-forward
+  and volatility-target settings plus final-fold and average weights; the previous ten-factor
+  config is `config/factor_portfolio_legacy_10.yaml`.
+- Tests: `tests/test_factor_optimizer.py`.
 
 ### Optimization Layer (`src/optimization/`, `scripts/`)
 
@@ -567,6 +612,9 @@ Four entry points:
   low-beta long-only constraints.
 - `tests/test_factor_portfolio.py` — ten-sleeve contract, OLS/max-Sharpe equivalence, bounded
   weights, daily-rebalance turnover cost, Turtle return-blend loader.
+- `tests/test_factor_optimizer.py` — shrinkage covariance, ERC risk contributions, capped cluster
+  max Sharpe, bootstrap weights, walk-forward folds, dynamic turnover cost, causal vol target,
+  CPCV and DSR diagnostics.
 - `tests/test_hf_event_carry.py` — VWAP-dip event weights, trend mask causality, walk-forward
   folds and carry/event blend validation.
 - `tests/test_hf_live.py` — combined testnet engine with fake spot/futures venues: carry/event

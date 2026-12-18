@@ -1,7 +1,7 @@
-# Default Ten-Factor Portfolio — Five-Year Backtest Report
+# Legacy Ten-Factor Portfolio — Five-Year Backtest Report
 
 Window: **2021-12-01 → 2026-11-30** (1826 daily observations).
-Default strategy: `bounded_recommended` from `config/factor_portfolio_default.yaml`.
+Legacy baseline: `bounded_recommended` from `config/factor_portfolio_legacy_10.yaml`.
 All numbers are after the 5 bps daily allocation-turnover cost.
 
 | Metric | Value |
@@ -28,7 +28,7 @@ All numbers are after the 5 bps daily allocation-turnover cost.
 
 2021 contains only December because the window starts on 2021-12-01.
 
-## Default weights and five-year factor diagnostics
+## Legacy weights and five-year factor diagnostics
 
 | Factor | Weight | Standalone 5y Sharpe | Weighted contribution (sum daily w*r, %) |
 |---|---:|---:|---:|

@@ -6,6 +6,12 @@ The ten factor sleeves are:
   systems (System 1 and System 2);
 * the nine builders in :mod:`perp_backtest.factor_zoo`.
 
+The current default is the optimized eleven-factor walk-forward portfolio in
+``factor_optimizer.py``.  This module supplies its factor-return loading and
+retains the previous ten-factor linear-regression model as the legacy baseline.
+The built-in spot ``MomentumStrategy`` return series is appended with
+``load_factor_returns(..., include_momentum=True)``.
+
 The portfolio weights are fitted on the development period only
 (2020-01-01 -> 2023-12-31) and then frozen for the holdout period
 (2024-01-01 -> 2026-11-30).
@@ -25,7 +31,7 @@ Sharpe-optimal linear blend.  The unconstrained OLS solution is reported as
 the pure regression optimum, but it puts almost all capital into the
 spot-perp carry sleeve.  A box-constrained version of the same Sharpe
 objective (all ten factors included, 1% minimum, 50% maximum) is the
-recommended diversified portfolio.
+legacy diversified baseline.
 """
 
 from __future__ import annotations
@@ -36,6 +42,7 @@ import numpy as np
 import pandas as pd
 
 TURTLE_FACTOR = "turtle"
+MOMENTUM_FACTOR = "momentum"
 FACTOR_ZOO_NAMES = (
     "spot_perp_carry",
     "triple_reversion_flow",
@@ -48,13 +55,25 @@ FACTOR_ZOO_NAMES = (
     "range_expansion",
 )
 FACTOR_PORTFOLIO_NAMES = (TURTLE_FACTOR, *FACTOR_ZOO_NAMES)
+EXTENDED_FACTOR_PORTFOLIO_NAMES = (*FACTOR_PORTFOLIO_NAMES, MOMENTUM_FACTOR)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PORTFOLIO_CONFIG = PROJECT_ROOT / "config" / "factor_portfolio_default.yaml"
-DEFAULT_PORTFOLIO_METHOD = "bounded_recommended"
+LEGACY_PORTFOLIO_CONFIG = PROJECT_ROOT / "config" / "factor_portfolio_legacy_10.yaml"
+DEFAULT_PORTFOLIO_METHOD = "walk_forward_cluster_vol_target"
+LEGACY_PORTFOLIO_METHOD = "bounded_recommended"
 
 
-def load_factor_returns(results_dir: str | Path) -> pd.DataFrame:
-    """Load the ten daily factor return streams from saved equity curves."""
+def load_momentum_factor_returns(results_dir: str | Path) -> pd.Series:
+    """Load the built-in Momentum sleeve's daily return stream."""
+    results_dir = Path(results_dir)
+    equity = pd.read_csv(
+        results_dir / "factor_momentum_equity.csv", index_col=0, parse_dates=True
+    ).iloc[:, 0]
+    return equity.pct_change().fillna(0.0).rename(MOMENTUM_FACTOR)
+
+
+def load_factor_returns(results_dir: str | Path, *, include_momentum: bool = False) -> pd.DataFrame:
+    """Load the daily factor return streams from saved equity curves."""
     results_dir = Path(results_dir)
     returns: dict[str, pd.Series] = {}
 
@@ -74,24 +93,40 @@ def load_factor_returns(results_dir: str | Path) -> pd.DataFrame:
     frame = pd.DataFrame(returns)
     if frame.isna().any().any():
         raise ValueError("factor return panel contains missing values")
+    if include_momentum:
+        momentum = load_momentum_factor_returns(results_dir)
+        if not momentum.index.equals(frame.index):
+            raise ValueError("Momentum factor index does not match the factor-zoo index")
+        frame[MOMENTUM_FACTOR] = momentum
     return frame
+
+
+def _load_weights(path: str | Path, names: tuple[str, ...], label: str) -> pd.Series:
+    import yaml
+
+    payload = yaml.safe_load(Path(path).read_text())
+    weights = pd.Series(payload["weights"], dtype=float).reindex(names)
+    if weights.isna().any():
+        raise ValueError(f"{label} portfolio weights do not cover all factor sleeves")
+    if abs(float(weights.sum()) - 1.0) > 1e-8:
+        raise ValueError(f"{label} portfolio weights must sum to one")
+    if (weights < 0).any():
+        raise ValueError(f"{label} portfolio weights must be non-negative")
+    return weights
 
 
 def load_default_portfolio_weights(
     path: str | Path = DEFAULT_PORTFOLIO_CONFIG,
 ) -> pd.Series:
-    """Load the committed default ten-factor weights and validate their keys."""
-    import yaml
+    """Load the current default 11-factor base weights (before volatility scaling)."""
+    return _load_weights(path, EXTENDED_FACTOR_PORTFOLIO_NAMES, "default").rename("default")
 
-    payload = yaml.safe_load(Path(path).read_text())
-    weights = pd.Series(payload["weights"], dtype=float).reindex(FACTOR_PORTFOLIO_NAMES)
-    if weights.isna().any():
-        raise ValueError("default portfolio weights do not cover the ten factor sleeves")
-    if abs(float(weights.sum()) - 1.0) > 1e-8:
-        raise ValueError("default portfolio weights must sum to one")
-    if (weights < 0).any():
-        raise ValueError("default portfolio weights must be non-negative")
-    return weights.rename("default")
+
+def load_legacy_portfolio_weights(
+    path: str | Path = LEGACY_PORTFOLIO_CONFIG,
+) -> pd.Series:
+    """Load the frozen legacy ten-factor 1%-50% constrained weights."""
+    return _load_weights(path, FACTOR_PORTFOLIO_NAMES, "legacy").rename("legacy")
 
 
 def fit_ols_weights(returns: pd.DataFrame) -> pd.Series:
@@ -132,7 +167,7 @@ def fit_bounded_sharpe_weights(
     iterations: int = 25_000,
     initial_step: float = 0.01,
 ) -> pd.Series:
-    """Maximise Sharpe over a bounded long-only simplex.
+    """Maximise Sharpe over a bounded long-only simplex for the legacy baseline.
 
     This is the same linear-combination objective as the OLS solution, with
     practical constraints: all ten factors are included (>= lower), no single
@@ -206,12 +241,18 @@ def simulate_daily_rebalanced_portfolio(
 __all__ = [
     "DEFAULT_PORTFOLIO_CONFIG",
     "DEFAULT_PORTFOLIO_METHOD",
+    "LEGACY_PORTFOLIO_CONFIG",
+    "LEGACY_PORTFOLIO_METHOD",
+    "EXTENDED_FACTOR_PORTFOLIO_NAMES",
     "FACTOR_PORTFOLIO_NAMES",
     "FACTOR_ZOO_NAMES",
     "TURTLE_FACTOR",
+    "MOMENTUM_FACTOR",
     "fit_bounded_sharpe_weights",
     "fit_ols_weights",
     "load_factor_returns",
+    "load_momentum_factor_returns",
     "load_default_portfolio_weights",
+    "load_legacy_portfolio_weights",
     "simulate_daily_rebalanced_portfolio",
 ]

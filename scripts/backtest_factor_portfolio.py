@@ -32,9 +32,10 @@ from hf.portfolio import series_metrics  # noqa: E402
 from perp_backtest.factor_portfolio import (  # noqa: E402
     DEFAULT_PORTFOLIO_METHOD,
     FACTOR_PORTFOLIO_NAMES,
+    LEGACY_PORTFOLIO_METHOD,
     fit_bounded_sharpe_weights,
     fit_ols_weights,
-    load_default_portfolio_weights,
+    load_legacy_portfolio_weights,
     load_factor_returns,
     simulate_daily_rebalanced_portfolio,
 )
@@ -90,10 +91,10 @@ def main() -> int:
     bounded = fit_bounded_sharpe_weights(dev, lower=args.min_weight, upper=args.max_weight)
     equal = pd.Series(1.0 / len(returns.columns), index=returns.columns)
     if args.min_weight == 0.01 and args.max_weight == 0.50:
-        committed = load_default_portfolio_weights()
+        committed = load_legacy_portfolio_weights()
         if not np.allclose(bounded.to_numpy(), committed.to_numpy(), atol=1e-8):
             raise RuntimeError(
-                "fitted bounded weights differ from config/factor_portfolio_default.yaml; "
+                "fitted bounded weights differ from config/factor_portfolio_legacy_10.yaml; "
                 "rerun with the default bounds or update the committed config"
             )
 
@@ -118,8 +119,9 @@ def main() -> int:
         )
 
     summary = {
-        "default_method": DEFAULT_PORTFOLIO_METHOD,
-        "default_config": "config/factor_portfolio_default.yaml",
+        "current_default_method": DEFAULT_PORTFOLIO_METHOD,
+        "legacy_method": LEGACY_PORTFOLIO_METHOD,
+        "legacy_config": "config/factor_portfolio_legacy_10.yaml",
         "fit_period": [str(DEV_START.date()), str(DEV_END.date())],
         "oos_period": [str(OOS_START.date()), str(OOS_END.date())],
         "factor_definition": (
