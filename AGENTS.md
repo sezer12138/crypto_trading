@@ -15,13 +15,16 @@ protocol. Read it before implementing or modifying a strategy or the engine.
 
 **Current state** (at the time of writing; see `git log` for newer progress):
 
-- 13 built-in strategies; the engine is long/flat only — no shorting, leverage, or funding.
+- 13 built-in spot strategies; their `src/backtest.py` engine is long/flat only — no shorting,
+  leverage, or funding. The separate margin-aware contract engine is in `src/perp_backtest/`
+  (see `PERP_CONTRACT_BACKTEST.md`).
 - Account-level drawdown breaker and consecutive-loss cooldown are **disabled by default** in `run_backtest.py`; enable them with `--enable-drawdown-breaker` and `--enable-loss-cooldown`.
 - Validated parameter profiles exist only for **BTC/1h** (RSI and VWAP adopted; other strategies rejected).
 - Momentum uses its own coin/interval profiles; BTC/ETH/SOL 1h default to a 1500-hour trend filter plus a 30% volatility target.
 - Composable overlays add a long-term trend filter and volatility-target sizing without changing base signals.
 - A rolling walk-forward harness selects on train-only windows and evaluates a frozen candidate on the next window.
-- Full test suite: 434 tests passing (`pytest tests/ -q`).
+- Full test suite: `pytest tests/ -q` (includes 26 contract-engine tests in
+  `tests/test_contract_backtest.py` and 7 Turtle tests in `tests/test_turtle.py`).
 - Live trading integration lives in `src/live/`; paper/testnet are ready, live is explicitly gated.
 - Medium/high-frequency research lives in `src/hf/`; the current candidate is a 70% BTC+ETH
   delta-neutral carry + 30% walk-forward VWAP-dip event ensemble (report:
@@ -107,6 +110,13 @@ python scripts/fetch_hf_data.py --preset perp-1h-10y --preset perp-4h-10y --pres
   --preset perp-5m-2y --preset perp-1m-2y --preset spot-1h-10y --preset spot-15m-2y
 python scripts/hf_event_carry.py
 python scripts/build_hf_report.py
+# Rerun the same combined HF weights through the margin-aware contract engine
+python scripts/hf_contract_engine_rerun.py
+# Fallback fetch from Binance public monthly archives if the REST API is blocked
+python scripts/fetch_hf_archives.py --start-month 2019-01 --end-month 2026-11
+
+# Turtle Systems 1 and 2 on the 20-perp daily universe
+python scripts/backtest_turtle.py
 
 # Rejected-stream research scripts (order-flow, carry, lead-lag, reversal)
 python scripts/hf_orderflow.py --intervals 1h,15m,5m,4h
@@ -142,6 +152,8 @@ pytest tests/ -q
 pytest tests/ --cov=src --cov-report=html
 pytest tests/ -v -m "not slow and not integration"
 pytest tests/test_risk_management.py::TestStopLoss -v   # Single test class
+pytest tests/test_contract_backtest.py -q              # Margin-aware perp contract engine
+pytest tests/test_turtle.py -q                          # Turtle signal/stop/unit tests
 
 # Format
 black src/ tests/ scripts/ run_backtest.py --line-length 100
@@ -223,7 +235,36 @@ strategies (RSI, Bollinger, VWAP, mean_reversion, stochastic) should also use `a
    `suggest_parameters()` branch) if it should be optimizable.
 5. Add tests (signal correctness, execution-aware sizing if applicable, optimizer coverage).
 
-### Backtest Layer (`src/backtest.py`)
+### Backtest Engines (independent by design)
+
+Do not conflate the engines:
+
+- `src/backtest.py` — spot long/flat `BacktestEngine` for the 13 built-in strategies; no
+  shorting, leverage, funding, or intrabar stop-loss path.
+- `src/perp/momentum.py` — vectorized long-only cross-sectional perp momentum study with fees,
+  funding, and configurable gross leverage; no margin/liquidation/intrabar model.
+- `src/hf/backtest.py` — vectorized signed-weight close-to-close portfolio engine used by the
+  HF carry/event research; fees, slippage, funding, no explicit margin or liquidation.
+- `src/perp_backtest/` — standalone event-driven linear-perpetual engine for realistic contract
+  research: long/short, per-symbol leverage, isolated/cross margin, initial/maintenance margin,
+  forced liquidation, fees, slippage, funding, intrabar stops/trailing stops. Canonical guide:
+  `PERP_CONTRACT_BACKTEST.md`. It is deliberately independent of `backtest.py` and the HF engine.
+
+The new contract engine takes signed target weights (target notional / prior-close equity) and
+executes at the next bar open. See `PERP_CONTRACT_BACKTEST.md` for the target-weight input
+contract, exact event ordering, accounting formulas, and limitations before using it for research.
+Do not silently replace existing HF engine results; reproduce them with the engine that produced
+them.
+
+The contract-engine replay of the combined HF strategy is documented in
+`HF_CONTRACT_ENGINE_RERUN.md` (script: `scripts/hf_contract_engine_rerun.py`). It reuses the
+legacy walk-forward selections and target weights; the legacy engine reproduces Sharpe 2.61 while
+the contract engine gives 1.86 with no liquidations, because actual-quantity enforcement charges
+drift-rebalance turnover that the weight engine omitted. Treat the primary run as a unified cross
+portfolio-collateral view; `--spot-margin-mode isolated` is a clearly labelled collateral stress
+case.
+
+### Backtest Layer (`src/backtest.py`, spot long/flat only)
 
 `BacktestEngine` returns a `BacktestResult` dataclass (trades, equity_curve, daily_returns,
 cumulative_returns, metrics, decision_log, execution_mode).
@@ -267,6 +308,32 @@ cumulative_returns, metrics, decision_log, execution_mode).
 `blocked_entry_orders`, `deferred_exit_bars`, `buy_hold_return_pct` (underlying close-to-close,
 not a simulated benchmark). All backtest engines use the shared definitions in `src/metrics.py`;
 Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by default.
+
+### Perpetual Contract Backtest Engine (`src/perp_backtest/`)
+
+- `config.py` — `ContractSpec` (leverage, flat maintenance margin rate, `MarginMode.ISOLATED` or
+  `CROSS`), `ContractBacktestConfig` (capital, taker fee, slippage, liquidation fee, optional
+  fixed/trailing stop percentages, reentry-block flags).
+- `accounting.py` — pure isolated maintenance/liquidation-price formulas.
+- `engine.py` — validation plus the event loop: next-open target-weight rebalance, signed
+  positions, isolated collateral buckets, shared cross wallet, funding at bar close, intrabar
+  stop and liquidation fills, trailing-stop updates, rejected-order ledger, metrics.
+- `result.py` — `ContractBacktestResult` with equity/returns, exposures, positions, actual
+  weights, margin used, maintenance margin, fee/funding ledgers, fills, rejections, liquidations,
+  yearly/monthly returns, and metrics.
+- `turtle.py` — `TurtleConfig` / `TurtlePlan` / `build_turtle_plan`, the Donchian breakout,
+  Wilder ATR N, unit sizing, pyramiding, 2N + channel stops, and shared 12-unit portfolio cap.
+  It emits causal weights + a stop-price schedule for the engine; use
+  `rebalance_policy="on_change"` so only entries/adds/exits trade. System 1 is 20/10 with a
+  one-shot winner-skip approximation; System 2 is 55/20 without the filter.
+- Tests: `tests/test_contract_backtest.py`, `tests/test_turtle.py`.
+- Engine options added for Turtle: explicit `stop_prices` DataFrames (absolute levels active
+  the next bar; incompatible with percentage stop settings) and `RebalancePolicy.ON_CHANGE`.
+- It supports linear USDT-margined contracts only. All fills are full-size taker fills; there is
+  no order-book/maker/partial-fill model. Cross liquidation uses a conservative simultaneous
+  adverse-extreme test because OHLC data has no multi-asset intrabar path. There are no tiered
+  margin tables, ADL, insurance fund, mark/index-price split, or margin-portfolio netting.
+  Read the limitations section in `PERP_CONTRACT_BACKTEST.md` before interpreting results.
 
 ### Optimization Layer (`src/optimization/`, `scripts/`)
 
@@ -430,6 +497,11 @@ Four entry points:
 - `tests/test_perp_universe.py` — monthly volume ranking, listing exclusion, and mask application.
 - `tests/test_hf_core.py` — HF data/funding alignment, causal backtest costs, ranked/buffered
   weights, beta hedge and sleeve blending.
+- `tests/test_contract_backtest.py` — margin-aware contract engine: next-open weights, signed
+  positions, fees/slippage/funding signs, intrabar/gap stops, trailing stops, reentry blocks,
+  isolated/cross liquidation, margin rejection, mixed margin modes, and input validation.
+- `tests/test_turtle.py` — Turtle N/breakout/stop values, long and short units, 0.5N adds,
+  shared portfolio cap, System 2 windows, contract-engine stop integration, invalid inputs.
 - `tests/test_hf_event_carry.py` — VWAP-dip event weights, trend mask causality, walk-forward
   folds and carry/event blend validation.
 - `tests/test_hf_live.py` — combined testnet engine with fake spot/futures venues: carry/event
@@ -462,7 +534,10 @@ Four entry points:
 
 ## Known Limitations
 
-- Long/flat only: no short selling, leverage, funding, or margin/liquidation modeling.
+- The built-in spot `src/backtest.py` engine is long/flat only: no short selling, leverage,
+  funding, or margin/liquidation modeling. The separate `src/perp_backtest/` engine supports those
+  features for linear perpetual contracts; see its documented approximations (all-taker fills,
+  flat margin rates, conservative cross-liquidation stress assumption, no ADL/insurance fund).
 - Rolling walk-forward selection exists, but there is no purged cross-validation or
   multiple-testing correction; the single fixed holdout is still retrospective evidence.
 - No portfolio layer (multi-strategy capital allocation, correlation, risk budgeting).
@@ -475,6 +550,10 @@ Four entry points:
   it is available as an opt-in research feature, not a recommended default.
 - Benchmark references are price returns without dividends; DIA is an ETF proxy for the Dow,
   not the index itself. Benchmark availability depends on the external Nasdaq quote API.
+- The Turtle strategy is a research implementation, not a validated live allocation. Under
+  classic 1%-per-unit sizing, a 12-unit cap, 5x cross margin, and the current 20-perp universe
+  (2020-01 -> 2026-11) it produced roughly 100% annualized volatility and -92% max drawdown.
+  See `TURTLE_STRATEGY.md` for its approximations and the lower-risk/majors sensitivity runs.
 - The live layer is spot-only, one symbol per process, and checks stops at poll granularity.
   It has no WebSocket execution, exchange-side bracket orders, or portfolio layer.
 - `src/perp/` is a long-only research backtester. It does not model margin, liquidation,

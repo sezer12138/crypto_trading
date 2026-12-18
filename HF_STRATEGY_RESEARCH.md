@@ -2,6 +2,15 @@
 
 Status: research complete; strategy implemented and reported. No live execution path yet.
 
+> **Margin-aware contract-engine rerun (2026-12-17):** the same default 70/30
+> combined strategy, with the same walk-forward selections, was replayed through
+> `src/perp_backtest/`. Daily OOS Sharpe is **1.86** vs **2.61** for the legacy
+> weight engine, with no liquidations or rejected orders. The difference comes
+> mainly from actual-quantity drift-rebalance turnover, which the vectorized
+> weight engine did not charge. See
+> [`HF_CONTRACT_ENGINE_RERUN.md`](HF_CONTRACT_ENGINE_RERUN.md) for the exact
+> assumptions and results.
+
 ## 1. Executive summary
 
 The user wanted a new **medium-to-high-frequency** strategy with **net out-of-sample
@@ -259,6 +268,11 @@ above Sharpe 2.0 when the carry sleeve is 70% and total carry gross is 1.67.
    not set up for spot+perp pairs, use the gross-1 variant. Alt carry was rejected
    because basis volatility grew faster than funding and alt funding collapsed in
    2025-2026.
+   These results use the vectorized `src/hf/backtest.py` weight engine. It models
+   signed weights, costs, and funding but not margin calls or intrabar liquidation.
+   For margin/liquidation scenarios use the separate event-driven contract engine
+   (`src/perp_backtest/`, [`PERP_CONTRACT_BACKTEST.md`](PERP_CONTRACT_BACKTEST.md));
+   that engine is not what produced the published HF numbers.
 6. **Universe / survivorship.** The 20-perp universe is fixed from today's listing
    candidate set; no delistings or dynamic point-in-time liquidity selection. This
    biases results upward to an unknown degree. The event grid and trend filter were
@@ -282,14 +296,19 @@ above Sharpe 2.0 when the carry sleeve is 70% and total carry gross is 1.67.
 Code (new, on branch `feat/hf-strategy`):
 
 - `src/hf/data.py` — enriched Binance spot/perp data cache and funding alignment.
-- `src/hf/backtest.py` — causal portfolio backtester with costs/funding/turnover.
+- `src/hf/backtest.py` — causal vectorized portfolio backtester with costs/funding/turnover;
+  no explicit margin, liquidation, or intrabar fills. The margin-aware replacement research
+  engine is `src/perp_backtest/` (see [`PERP_CONTRACT_BACKTEST.md`](PERP_CONTRACT_BACKTEST.md)).
 - `src/hf/signals.py` — ranked/buffered/z-score weights, beta hedge.
 - `src/hf/portfolio.py` — sleeve blending and series metrics.
 - `src/hf/event_carry.py` — VWAP-dip event ensemble, delta-neutral carry sleeve, combined strategy.
 - `src/hf/carry.py` — funding/basis/carry research (from stream B).
 - `src/hf/orderflow.py`, `src/hf/leadlag.py`, `src/hf/reversal.py` — research streams (rejected candidates).
 - `scripts/fetch_hf_data.py` — cache enriched spot/perp klines (1m/5m/15m/1h/4h).
+- `scripts/fetch_hf_archives.py` — build the same caches from Binance public monthly archives when the REST API is unavailable.
 - `scripts/hf_event_carry.py` — main strategy runner (default and variants).
+- `scripts/hf_contract_engine_rerun.py` — replay the combined HF strategy through
+  the margin-aware contract engine; report in [`HF_CONTRACT_ENGINE_RERUN.md`](HF_CONTRACT_ENGINE_RERUN.md).
 - `scripts/build_hf_report.py` — interactive HTML report.
 - `tests/test_hf_core.py`, `tests/test_hf_event_carry.py` — core correctness tests.
 - `HF_STRATEGY_RESEARCH.md` — this document.

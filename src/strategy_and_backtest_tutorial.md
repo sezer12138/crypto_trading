@@ -2,6 +2,13 @@
 
 A complete guide to every built-in trading strategy and how to run backtests.
 
+> **Scope:** this tutorial covers the spot long/flat `src/backtest.py` engine and the
+> 13 built-in spot strategies. For linear perpetual contracts with shorting,
+> leverage, isolated/cross margin, liquidation, funding, and intrabar stops, see
+> [`PERP_CONTRACT_BACKTEST.md`](../PERP_CONTRACT_BACKTEST.md).
+> The Turtle implementation and its backtest results are documented in
+> [`TURTLE_STRATEGY.md`](../TURTLE_STRATEGY.md).
+
 ---
 
 ## Table of Contents

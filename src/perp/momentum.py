@@ -1,4 +1,9 @@
-"""Multi-asset long-only Momentum backtest for perpetual futures."""
+"""Legacy vectorized long-only Momentum backtest for perpetual futures.
+
+Fees and funding are modelled on a close-to-close path, but margin calls,
+liquidations and intrabar stops are not.  For those scenarios use the
+margin-aware engine in ``perp_backtest`` (see ``PERP_CONTRACT_BACKTEST.md``).
+"""
 
 from dataclasses import dataclass
 import math

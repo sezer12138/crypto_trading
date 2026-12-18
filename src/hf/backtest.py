@@ -1,4 +1,10 @@
-"""Causal portfolio backtesting for medium/high-frequency strategies.
+"""Causal vectorized portfolio backtesting for medium/high-frequency strategies.
+
+This is the simplified weight engine behind the published HF research.  It
+models fees, slippage and funding, but not explicit margin, forced liquidation
+or intrabar stop fills.  For those scenarios use ``perp_backtest`` (see
+``PERP_CONTRACT_BACKTEST.md``).  Keep this engine unchanged for HF
+reproducibility.
 
 Execution semantics (close-to-close, one-bar decision delay):
 

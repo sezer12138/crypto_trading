@@ -8,7 +8,7 @@
 
 > **70% BTC+ETH 现货-永续资金费率对冲（delta-neutral carry） + 30% Walk-Forward VWAP 超跌事件集成**
 
-- 样本外（2022-04-16 → 2026-10-16，扣费/资金费率）：日频夏普 **2.61**、年化 **13.4%**、最大回撤 **-2.9%**；近两年夏普 **2.85**、年化 **18.1%**；2 倍成本压力测试夏普 **2.24**。
+- 旧向量化权重引擎口径，样本外（2022-04-16 → 2026-10-16，扣费/资金费率）：日频夏普 **2.61**、年化 **13.4%**、最大回撤 **-2.9%**；近两年夏普 **2.85**、年化 **18.1%**；2 倍成本压力测试夏普 **2.24**。
 - 事件腿：约 2.9 笔/日、89 笔/月、中位持仓 4 小时；20 个永续合约，只做多；BTC 100 日 EMA 趋势过滤，验证集只用于选参。
 - 纯中高频 taker alpha（订单流 / 反转 / lead-lag / 配对 / 日内季节性）在 7bp/边成本下均未达到夏普 2.0，详细失败结论见研究文档。
 
@@ -16,6 +16,7 @@
 
 - 交互式报告：[results/hf_strategy_report.html](results/hf_strategy_report.html)
 - 研究文档：[HF_STRATEGY_RESEARCH.md](HF_STRATEGY_RESEARCH.md)
+- 永续合约引擎复算：[HF_CONTRACT_ENGINE_RERUN.md](HF_CONTRACT_ENGINE_RERUN.md) — 同一套权重/资金费率，用 `src/perp_backtest/` 按实际数量、逐仓/全仓保证金、资金费率和逐 bar 再平衡成本重跑：样本外日频夏普 **1.86**、年化 **9.34%**、最大回撤 **-3.92%**；无强平/拒单，收益下降主要来自旧权重引擎未计的实际漂移再平衡换手成本。
 - 运行策略：`python scripts/hf_event_carry.py`
 - 生成报告：`python scripts/build_hf_report.py`
 
@@ -53,6 +54,17 @@ python scripts/run_hf_dashboard.py --config config/hf_testnet.yaml --port 8765
 
 详细操作手册：[HF_TESTNET_RUNBOOK.md](HF_TESTNET_RUNBOOK.md)。注意：这是 testnet 管道与执行层验证，不是实盘；测试网价格、成交、资金费率和流动性均与主网不同，测试网结果不能当作实盘收益预期。
 
+## 🐢 海龟策略（Turtle Trading，2026-12 新增）
+
+基于 `src/perp_backtest/` 的永续合约回测引擎新增了经典海龟策略：
+
+- **System 1**：20 日唐奇安突破、10 日反向通道/2N 止损，20 日 ATR 定仓，0.5N 金字塔加仓（最多 4 unit/币），同方向上一笔盈利后跳过下一次突破（简化版过滤）。
+- **System 2**：55 日突破、20 日退出、不加盈利过滤。
+- 组合级共享 **12 unit** 上限（原始海龟的组合风险限制）；多空双向；目标权重只在入场/加仓/退出时变化。
+- 20 个永续、日线、1% 每 unit 风险、5x 全仓、含手续费/滑点/资金费率：2020-01 → 2026-11 样本内，S1 总收益 +111.8% / CAGR 11.5% / 最大回撤 -92.1%；S2 总收益 +697.3% / CAGR 35.0% / 最大回撤 -91.3%。无强平/拒单，但波动约 100%/年，**风险极高，不能直接作为实盘默认**。半风险（0.5%/unit）与 BTC/ETH/SOL 子集等完整结果、实现差异和限制见 [TURTLE_STRATEGY.md](TURTLE_STRATEGY.md)。
+
+复跑：`python scripts/backtest_turtle.py`；实现位于 `src/perp_backtest/turtle.py`，测试位于 `tests/test_turtle.py`。
+
 ## 📁 项目结构
 
 ```
@@ -62,6 +74,8 @@ crypto_trading/
 ├── setup.sh                     # 安装脚本
 ├── quick_start.py               # 快速测试脚本
 ├── run_backtest.py              # 主回测程序 ⭐
+├── PERP_CONTRACT_BACKTEST.md    # 永续合约回测引擎说明
+├── TURTLE_STRATEGY.md           # 海龟策略规则与回测结果
 │
 ├── config/
 │   └── settings.yaml           # 配置文件
@@ -79,7 +93,10 @@ crypto_trading/
 │   │   ├── ma_cross.py         # 双均线策略
 │   │   ├── rsi.py              # RSI策略
 │   │   ├── ...                 # 其他11个策略模块
-│   ├── backtest.py             # 回测引擎 ⭐
+│   ├── backtest.py             # 现货 long/flat 回测引擎 ⭐
+│   ├── perp_backtest/          # 保证金感知的永续合约回测引擎 + 海龟策略
+│   ├── hf/                     # 中高频策略与权重回测
+│   ├── perp/                   # 永续动量研究
 │   ├── utils.py                # 工具函数
 │   └── visualization/          # 可视化包 ⭐
 │       ├── __init__.py         # Visualizer 类组合
@@ -242,7 +259,24 @@ strategy = MultiFactorStrategy(
 df_with_signals = strategy.generate_signals(df)
 ```
 
-### 3. 回测引擎 (`src/backtest.py`)
+### 3. 回测引擎
+
+仓库按资产和保证金模型保留四个独立回测引擎，互不替代：
+
+| 引擎 | 入口 | 适用场景 |
+|---|---|---|
+| 现货 long/flat | `src/backtest.py` → `BacktestEngine` | 13 个内置现货策略；只做多或空仓，无做空、杠杆和资金费率 |
+| 永续动量研究 | `src/perp/momentum.py` → `run_perp_momentum_backtest` | 多资产、只做多、可设 gross leverage 的向量化动量研究；包含费用和资金费率，不含保证金/强平/盘中止损 |
+| HF 权重回测 | `src/hf/backtest.py` → `run_portfolio` | 可做多/做空的目标权重回测，支持 funding；现有 HF carry/event 结果使用此引擎，不含保证金/强平/盘中止损 |
+| **永续合约引擎** | **`src/perp_backtest/` → `ContractBacktestEngine`** | **做多/做空、逐仓/全仓、杠杆、初始/维持保证金、强平、taker 手续费、滑点、资金费率、盘中止损/移动止损** |
+
+新永续合约回测引擎的完整说明、事件顺序、公式和限制见
+[PERP_CONTRACT_BACKTEST.md](PERP_CONTRACT_BACKTEST.md)。它与 `src/backtest.py`
+完全分离；不要把它用于现有现货策略，也不要把它静默替换为已发布的 HF 回测结果。
+
+#### 3.1 现货 long/flat 回测引擎 (`src/backtest.py`)
+
+本节仅描述现货 long/flat 引擎。
 
 **功能：** 模拟历史交易，计算收益和风险指标
 

@@ -80,6 +80,11 @@ Trading activity:
 
 - No margin, liquidation, borrow, or exchange position-mode modeling.
 - Close-to-close returns; no maker queue, partial fills, or order-book impact.
+- These are limits of the legacy vectorized long-only momentum study in
+  `src/perp/momentum.py`. For isolated/cross margin, leverage, liquidation, funding,
+  and intrabar stop research, use the separate `src/perp_backtest/` engine; its
+  accounting rules and limitations are documented in
+  [`PERP_CONTRACT_BACKTEST.md`](PERP_CONTRACT_BACKTEST.md).
 - The satellite is event-driven and has high time concentration.
 - The last two years are weak; this is not a steady monthly return stream.
 - The report is research-only; no perp live execution path exists.
