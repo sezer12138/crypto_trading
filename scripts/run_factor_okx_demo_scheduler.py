@@ -4,7 +4,7 @@
 The shared factor pipeline (the existing daily/hourly shadow scheduler) rewrites
 ``data/live/factor13_shadow/symbol_targets/target_<date>.csv``.  This process
 watches that shared target snapshot and runs the independent OKX demo executor
-(``run_factor_okx_demo.py --once --execute``) whenever its content changes.
+(``run_factor_okx_demo.py --once --execute``) whenever it is rewritten.
 It never places Binance orders and shares no Binance exchange client.
 """
 

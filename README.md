@@ -235,6 +235,8 @@ below minNotional (FIL/LTC) were skipped and left as cash.
 `scripts/run_factor_okx_demo.py` is a separate OKX demo executor for the same 13-factor
 symbol targets. It shares only the exchange-free strategy targets and planner; it does
 not use any Binance exchange client or write any Binance testnet plan or order file.
+Command reference, file locations and troubleshooting:
+[OKX_DEMO_RUNBOOK.md](OKX_DEMO_RUNBOOK.md).
 
 - Credentials: put `OKX_DEMO_API_KEY`, `OKX_DEMO_API_SECRET`, and
   `OKX_DEMO_API_PASSPHRASE` in the root `.env` (names are also in `.env.example`).
