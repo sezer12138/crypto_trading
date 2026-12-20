@@ -18,7 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
-from factor_live.dashboard import build_snapshot, load_equity_history  # noqa: E402
+from factor_live.dashboard import build_snapshot, load_equity_history, load_managed_equity_history  # noqa: E402
 from hf.live.binance_futures import BinanceFuturesClient  # noqa: E402
 from live.exchange.binance import BinanceClient  # noqa: E402
 
@@ -46,7 +46,8 @@ button{background:#193653;color:white;border:1px solid #2a5277;border-radius:7px
 <div class="wrap">
 <div id="alert" class="alert hidden"></div>
 <div class="cards" id="cards"></div>
-<div class="panel"><h2>Total account PnL since launch — Spot Testnet + USD-M Futures <span class="muted" id="pnlmeta"></span></h2><div style="padding:10px 16px 0"><svg id="equityChart" viewBox="0 0 800 190" style="width:100%;height:210px;display:block"></svg></div></div>
+<div class="panel"><h2>Total Account PnL since launch — all Spot Testnet assets + USD-M Futures <span class="muted" id="pnlmeta"></span></h2><div style="padding:10px 16px 0"><svg id="equityChart" viewBox="0 0 800 190" style="width:100%;height:210px;display:block"></svg></div></div>
+<div class="panel"><h2>Managed Strategy PnL — futures + BTC/ETH spot carry only <span class="muted" id="managedmeta"></span></h2><div style="padding:10px 16px 0"><svg id="managedChart" viewBox="0 0 800 190" style="width:100%;height:210px;display:block"></svg></div></div>
 <div class="panel"><h2>USD-M Positions vs Target</h2><div class="scroll"><table id="positions"></table></div></div>
 <div class="panel"><h2>Spot Carry Leg <span class="muted" id="spoteq"></span></h2><div class="scroll"><table id="spot"></table></div></div>
 <div class="panel"><h2>Recent Orders</h2><div class="scroll"><table id="orders"></table></div></div>
@@ -67,7 +68,8 @@ function cards(d){
   ['Total equity (Spot + Futures)', '$'+n(a.total_equity), ''],
   ['USD-M Futures equity', '$'+n(a.equity), ''],
   ['Spot Testnet equity (all assets)', '$'+n(a.spot_equity), ''],
-  ['Total PnL since launch', (d.pnl && d.pnl.since_launch_pnl_usd!==null ? (d.pnl.since_launch_pnl_usd>=0?'+':'') + '$'+n(d.pnl.since_launch_pnl_usd) + ' ('+pct(d.pnl.since_launch_pnl_pct)+')':'—'), d.pnl?cls(d.pnl.since_launch_pnl_usd):''],
+  ['Total Account PnL (est. launch)', (d.pnl && d.pnl.since_launch_pnl_usd!==null ? (d.pnl.since_launch_pnl_usd>=0?'+':'') + '$'+n(d.pnl.since_launch_pnl_usd) + ' ('+pct(d.pnl.since_launch_pnl_pct)+')':'—'), d.pnl?cls(d.pnl.since_launch_pnl_usd):''],
+  ['Managed Strategy PnL (futures + carry)', (d.managed_pnl && d.managed_pnl.since_launch_pnl_usd!==null ? (d.managed_pnl.since_launch_pnl_usd>=0?'+':'') + '$'+n(d.managed_pnl.since_launch_pnl_usd) + ' ('+pct(d.managed_pnl.since_launch_pnl_pct)+')':'—'), d.managed_pnl?cls(d.managed_pnl.since_launch_pnl_usd):''],
   ['Futures uPnL (component)', (a.unrealized_pnl>=0?'+':'') + '$'+n(a.unrealized_pnl), cls(a.unrealized_pnl)],
   ['Margin use', pct(a.margin_utilization), (a.margin_utilization||0)>.6?'warn':''],
   ['Futures gross weight', n(a.futures_gross_weight,3), ''],
@@ -84,8 +86,8 @@ function table(id, head, rows){
  const body = Array.isArray(rows) ? rows.join('') : String(rows || '');
  $(id).innerHTML='<thead><tr>'+head.map(h=>`<th>${h}</th>`).join('')+'</tr></thead><tbody>'+body+'</tbody>';
 }
-function drawEquity(rows){
- const svg=$('equityChart'); if(!rows || rows.length<2){svg.innerHTML='<text x="20" y="100" fill="#8fa3bd">Collecting launch equity points…</text>';return;}
+function drawEquity(id,rows){
+ const svg=$(id); if(!rows || rows.length<2){svg.innerHTML='<text x="20" y="100" fill="#8fa3bd">Collecting launch equity points…</text>';return;}
  const vals=rows.map(r=>Number(r.pnl_usd)); let mn=Math.min(0,...vals), mx=Math.max(0,...vals); const pad=Math.max((mx-mn)*0.12,0.5); mn-=pad; mx+=pad;
  const W=800,H=190,L=56,R=12,T=12,B=26; const yy=v=>T+(mx-v)/(mx-mn)*(H-T-B); const pts=rows.map((r,i)=>`${(L+(W-L-R)*i/Math.max(1,rows.length-1)).toFixed(1)},${yy(Number(r.pnl_usd)).toFixed(1)}`).join(' ');
  const zero=yy(0); const first=esc(rows[0].timestamp.slice(0,16)), last=esc(rows[rows.length-1].timestamp.slice(0,16));
@@ -101,7 +103,8 @@ function render(d){
  const ord=d.recent_orders||[];
  table('orders',['Time','Venue','Symbol','Side','Qty','Status','Order ID'],ord.slice().reverse().map(o=>`<tr><td>${esc(o.ts)}</td><td>${esc(o.venue||'futures')}</td><td>${esc(o.symbol)}</td><td>${esc(o.side)}</td><td>${n(o.quantity,6)}</td><td>${esc(o.status)}</td><td>${esc(o.order_id)}</td></tr>`).join(''));
  $('logs').textContent=(d.scheduler.recent_log||[]).join('\n')||'(no log yet)';
- if(d.pnl){$('pnlmeta').textContent=' · all Spot Testnet assets + USD-M Futures · baseline ' + n(d.pnl.baseline_total_equity) + ' USDT';}
+ if(d.pnl){$('pnlmeta').textContent=' · all Spot Testnet assets + USD-M Futures · estimated launch baseline ' + n(d.pnl.baseline_total_equity) + ' USDT';}
+ if(d.managed_pnl && $('managedmeta')){$('managedmeta').textContent=' · futures equity + BTC/ETH spot carry · launch baseline ' + n(d.managed_pnl.baseline_combined_equity) + ' USDT';}
  const sc=d.scheduler||{}, sh=d.shadow||{}; let al=[];
  if(!sc.alive) al.push('Scheduler is not running.'); if(sh.needs_refit) al.push('Shadow state needs a new-fold refit.');
  if((d.account||{}).open_orders) al.push('There are open orders; execution is currently paused.');
@@ -109,7 +112,7 @@ function render(d){
  $('livepill').innerHTML=`<span class="dot ${sc.alive?'green':'red'}"></span>${sc.alive?'scheduler running':'scheduler stopped'}`;
  if($('generated')) $('generated').textContent=d.generated_at||'';
 }
-async function refresh(){ if(busy)return; busy=true; try { const [r,er]=await Promise.all([fetch('/api/snapshot?ts='+Date.now(),{cache:'no-store'}),fetch('/api/equity?ts='+Date.now(),{cache:'no-store'})]); const d=await r.json(); if(d.error) throw new Error(d.error); const e=await er.json(); render(d); drawEquity(e.rows||[]); left=REFRESH_MS/1000; } catch(e){ $('alert').classList.remove('hidden'); $('alert').textContent='Dashboard fetch error: '+e; $('livepill').textContent='data error'; } finally{busy=false;} }
+async function refresh(){ if(busy)return; busy=true; try { const [r,er]=await Promise.all([fetch('/api/snapshot?ts='+Date.now(),{cache:'no-store'}),fetch('/api/equity?ts='+Date.now(),{cache:'no-store'})]); const d=await r.json(); if(d.error) throw new Error(d.error); const e=await er.json(); render(d); drawEquity('equityChart',e.rows||[]); drawEquity('managedChart',e.managed_rows||[]); left=REFRESH_MS/1000; } catch(e){ $('alert').classList.remove('hidden'); $('alert').textContent='Dashboard fetch error: '+e; $('livepill').textContent='data error'; } finally{busy=false;} }
 setInterval(()=>{left--; $('countdown').textContent='in '+Math.max(0,left)+'s'; if(left<=0) refresh();},1000);
 refresh();
 </script></body></html>"""
@@ -164,7 +167,7 @@ def main() -> int:
                 payload = html.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
             elif self.path.startswith("/api/equity"):
-                payload = json.dumps({"rows": load_equity_history()}, default=str).encode()
+                payload = json.dumps({"rows": load_equity_history(), "managed_rows": load_managed_equity_history()}, default=str).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json")
             elif self.path == "/api/health":
                 payload = b'{"ok":true}'

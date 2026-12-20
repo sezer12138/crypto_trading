@@ -56,6 +56,60 @@ def _spot_carry_value(snapshot: dict) -> float:
     return float(sum(float(row.get("value", 0.0)) for row in snapshot.get("spot", {}).get("rows", [])))
 
 
+def _managed_pnl(snapshot: dict) -> dict:
+    """Strategy-managed PnL: futures equity + BTC/ETH spot carry mark-to-market."""
+    base = _json(EQUITY_BASELINE)
+    combined = float(snapshot.get("account", {}).get("equity", 0.0)) + _spot_carry_value(snapshot)
+    if base:
+        underlying = float(base.get("combined_equity", 0.0))
+        pnl = combined - underlying
+        return {
+            "since_launch_pnl_usd": pnl,
+            "since_launch_pnl_pct": pnl / underlying if underlying else None,
+            "combined_equity": combined,
+            "baseline_combined_equity": underlying,
+            "baseline_launched_at": base.get("launched_at"),
+        }
+    return {"since_launch_pnl_usd": None, "since_launch_pnl_pct": None, "combined_equity": combined}
+
+
+def append_managed_equity_history(snapshot: dict) -> None:
+    """Persist a managed-strategy NAV point (futures + BTC/ETH carry only)."""
+    if "error" in snapshot or not snapshot.get("generated_at"):
+        return
+    pnl = _managed_pnl(snapshot)
+    path = EQUITY_HISTORY
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = _json(EQUITY_BASELINE)
+    write_header = not path.exists()
+    with path.open("a", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[
+            "timestamp", "futures_equity", "spot_carry_value", "combined_equity",
+            "pnl_usd", "pnl_pct", "unrealized_pnl", "margin_utilization",
+        ])
+        if write_header:
+            writer.writeheader()
+            if base:
+                writer.writerow({
+                    "timestamp": base.get("launched_at"),
+                    "futures_equity": base.get("futures_equity"),
+                    "spot_carry_value": base.get("spot_carry_value"),
+                    "combined_equity": base.get("combined_equity"),
+                    "pnl_usd": 0.0, "pnl_pct": 0.0,
+                    "unrealized_pnl": "", "margin_utilization": "",
+                })
+        writer.writerow({
+            "timestamp": snapshot["generated_at"],
+            "futures_equity": snapshot.get("account", {}).get("equity"),
+            "spot_carry_value": _spot_carry_value(snapshot),
+            "combined_equity": pnl.get("combined_equity"),
+            "pnl_usd": pnl.get("since_launch_pnl_usd"),
+            "pnl_pct": pnl.get("since_launch_pnl_pct"),
+            "unrealized_pnl": snapshot.get("account", {}).get("unrealized_pnl"),
+            "margin_utilization": snapshot.get("account", {}).get("margin_utilization"),
+        })
+
+
 def _total_pnl(snapshot: dict) -> dict:
     """PnL on the sum of the Spot Testnet and USD-M Futures Testnet accounts."""
     base = _json(TOTAL_EQUITY_BASELINE)
@@ -121,14 +175,24 @@ def append_equity_history(snapshot: dict) -> None:
         )
 
 
-def load_equity_history(limit: int = 5000) -> list[dict]:
-    if not TOTAL_EQUITY_HISTORY.exists():
+def _load_history(path: Path, limit: int = 5000) -> list[dict]:
+    if not path.exists():
         return []
     rows = []
-    with TOTAL_EQUITY_HISTORY.open(newline="") as handle:
+    with path.open(newline="") as handle:
         for row in csv.DictReader(handle):
             rows.append(row)
     return rows[-limit:]
+
+
+def load_equity_history(limit: int = 5000) -> list[dict]:
+    """Return total-account equity rows (Spot Testnet + USD-M Futures)."""
+    return _load_history(TOTAL_EQUITY_HISTORY, limit)
+
+
+def load_managed_equity_history(limit: int = 5000) -> list[dict]:
+    """Return managed-strategy equity rows (futures + BTC/ETH carry only)."""
+    return _load_history(EQUITY_HISTORY, limit)
 
 
 def build_snapshot(futures, spot) -> dict[str, Any]:
@@ -301,5 +365,7 @@ def build_snapshot(futures, spot) -> dict[str, Any]:
     snapshot["spot"]["unvalued_asset_count"] = len(spot_unvalued)
     snapshot["spot"]["unvalued_assets"] = spot_unvalued[:30]
     snapshot["pnl"] = _total_pnl(snapshot)
+    snapshot["managed_pnl"] = _managed_pnl(snapshot)
     append_equity_history(snapshot)
+    append_managed_equity_history(snapshot)
     return snapshot

@@ -203,7 +203,10 @@ python scripts/run_factor_dashboard.py --port 8765 --refresh 10
 The dashboard polls ``/api/snapshot`` (cached for the refresh interval), combines live
 USD-M account positions/margin with the spot balances, target weights, shadow state,
 scheduler status, recent orders and scheduler log. It never submits orders or exposes
-API keys. The current dashboard process is recorded in
+API keys. It keeps two PnL curves: **Total Account PnL** (all Spot Testnet assets +
+USD-M Futures) and **Managed Strategy PnL** (futures equity + BTC/ETH carry only,
+excluding idle faucet assets). The total-account launch baseline is marked estimated;
+the managed baseline was recorded immediately after the initial rebalance. The current dashboard process is recorded in
 ``data/live/factor13_shadow/dashboard.pid``; logs go to
 ``logs/factor13_dashboard.out``.
 
