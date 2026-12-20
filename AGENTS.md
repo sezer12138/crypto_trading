@@ -134,8 +134,8 @@ python scripts/build_factor_portfolio_report.py
 python scripts/build_momentum_factor.py
 python scripts/evaluate_momentum_addition.py
 
-# Walk-forward 11-factor robust optimization: cluster risk budgets, trend risk
-# cap 45%, shrinkage, bootstrap, 10% causal volatility target, CPCV and DSR
+# Walk-forward default 13-factor optimization: 11-factor core + P top-30 +
+# VWAP event, cluster caps, shrinkage, bootstrap, vol target, CPCV and DSR
 python scripts/optimize_factor_portfolio.py
 
 # Rejected-stream research scripts (order-flow, carry, lead-lag, reversal)
@@ -379,10 +379,13 @@ Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by
 ### Factor Portfolio (`src/perp_backtest/factor_portfolio.py`, 2026-12-18)
 
 - **Current default strategy:** `DEFAULT_PORTFOLIO_METHOD =
-  "walk_forward_cluster_risk_cap_vol_target"` (promoted 2026-12-20; see Factor Optimizer
-  below). `config/factor_portfolio_default.yaml` describes the optimized eleven-factor
-  strategy, including `cluster_risk_caps: {trend: 0.45}`; `load_default_portfolio_weights()`
-  returns its final-fold base weights before the daily volatility scale.
+  "walk_forward_cluster_risk_cap_alt_alpha_vol_target"` (promoted 2026-12-20; see Factor
+  Optimizer below). It adds `p_top30` (hold 3 days) and `vwap_event` as two separate
+  clusters to the original eleven sleeves. `config/factor_portfolio_default.yaml` records
+  six clusters and their caps plus the final-fold/average weights;
+  `load_default_portfolio_weights()` returns all 13 base weights.
+  `load_factor_returns(..., include_alt_alpha=True)` loads the two alt-alpha series
+  (`factor_p_top30_equity.csv`, `factor_vwap_event_equity.csv`).
 - **Legacy baseline:** `LEGACY_PORTFOLIO_METHOD = "bounded_recommended"` and
   `config/factor_portfolio_legacy_10.yaml`, loaded by `load_legacy_portfolio_weights()`. It is
   the previous 1%-50% ten-factor static regression blend.
@@ -425,23 +428,24 @@ Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by
 
 ### Factor Optimizer (`src/perp_backtest/factor_optimizer.py`, 2026-12-18)
 
-- Implements the recommended robust pipeline for the eleven sleeves: four clusters
-  (`carry`, `trend` including `momentum`, `reversal_flow`, `low_beta`) with caps
-  (50/50/25/10), Ledoit-Wolf shrunk covariance, within-cluster ERC, capped cluster max Sharpe,
+- Implements the recommended robust pipeline for the eleven core sleeves and the two
+  alt-alpha clusters: `FACTOR_CLUSTERS`/`CLUSTER_CAPS`/`CLUSTER_RISK_CAPS` describe the
+  4-cluster 11-factor core; `DEFAULT_FACTOR_CLUSTERS`/`DEFAULT_CLUSTER_CAPS`/
+  `DEFAULT_CLUSTER_RISK_CAPS` add `p_top30` and `vwap_event` at 20% weight and risk caps.
+  It uses Ledoit-Wolf shrunk covariance, within-cluster ERC, capped cluster max Sharpe,
   circular block-bootstrap averaging (100 draws, 20-day blocks), and a causal 10% volatility
-  target (trailing 60-day vol, scale 0.5-1.5). The promoted default also caps the trend
-  cluster's risk-contribution share at 45% (`CLUSTER_RISK_CAPS`); pass `risk_caps={}` to
-  `cluster_max_sharpe_weights` / `bootstrap_cluster_weights` for the old weight-only variant.
-- `walk_forward_folds` uses expanding training, first test 2022-01-01, six-month steps. The
-  final walk-forward (after 5 bps allocation cost) has Sharpe 1.905, CAGR 20.07%, vol 9.86%,
-  max DD -5.88%. The no-vol-target version is 1.857. CPCV (6 blocks, 2 test, 5-day purge, 15
-  paths) median Sharpe 2.65 / min 1.01. DSR with N=100 is z=1.96, p=0.025; N=200 is p=0.045.
-  The previous 2026-12-18 weight-only default had Sharpe 1.851 / CAGR 19.44% / max DD -6.31%.
-  See `FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md`.
-- **Current default:** this optimized eleven-factor pipeline is promoted to the default.
-  `config/factor_portfolio_default.yaml` records its clusters, caps, bootstrap, walk-forward
-  and volatility-target settings plus final-fold and average weights; the previous ten-factor
-  config is `config/factor_portfolio_legacy_10.yaml`.
+  target (trailing 60-day vol, scale 0.5-1.5).
+- The current default uses expanding training, first test **2023-01-01**, six-month steps,
+  eight folds through 2026-12-19. The final walk-forward (after 5 bps allocation cost) has
+  Sharpe **2.739**, CAGR 25.74%, vol 8.50%, max DD -3.59%. The same-window old 11-factor
+  default has Sharpe 2.214; the same-fold 11-factor refit baseline is 2.038. CPCV median
+  2.560 / min 1.530, DSR N=100 z=3.43 / p=0.0003.
+  See `FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md` and
+  `results/factor13_default_20261220/`.
+- **Previous default (history):** the 11-factor trend-risk-cap-45 variant used first test
+  2022-01-01 and had Sharpe 1.905 on 2022-2026; use `--no-alt-alpha` on
+  `optimize_factor_portfolio.py` (and pass `--first-test 2022-01-01`) to reproduce that
+  research version. See `FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md`.
 - `factor_optimizer_v2.py` keeps the research alternatives used to select the risk cap
   (risk parity, inverse vol, method averaging, grouped trend, scale bands); the comparison
   script is `scripts/optimize_factor_portfolio_v2.py`.

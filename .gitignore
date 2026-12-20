@@ -58,6 +58,9 @@ data/processed/*.json
 data/historical/*.csv
 data/historical/*.json
 data/quandora/
+data/options/
+data/onchain/
+data/other/
 
 # --- Temporary files ---
 tmp/

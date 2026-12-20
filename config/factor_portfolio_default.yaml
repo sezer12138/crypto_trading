@@ -1,11 +1,12 @@
-# Current default (promoted 2026-12-20): optimized eleven-factor portfolio with
-# a trend-cluster risk-contribution cap.
-# Cluster weight budgets + trend risk cap 45% + Ledoit-Wolf shrinkage + ERC +
-# capped max Sharpe + circular block bootstrap + causal 10% volatility target,
-# validated by expanding walk-forward, purged CPCV and a deflated Sharpe diagnostic.
-name: optimized_11_cluster_riskcap_walkforward
-method: walk_forward_cluster_risk_cap_vol_target
-as_of: 2026-11-30
+# Current default (promoted 2026-12-20): 13-sleeve multi-factor portfolio.
+# Eleven core sleeves in four clusters plus two separately capped alpha clusters:
+# P top-30 (hold 3 days) and the VWAP-dip event ensemble.
+# Cluster weight caps + cluster risk-contribution caps + Ledoit-Wolf shrinkage +
+# within-cluster ERC + capped cluster max Sharpe + circular block bootstrap +
+# causal 10% volatility target, validated by expanding walk-forward and CPCV.
+name: optimized_13_cluster_alt_alpha_walkforward
+method: walk_forward_cluster_risk_cap_alt_alpha_vol_target
+as_of: 2026-12-19
 promoted: 2026-12-20
 allocation_cost_bps: 5.0
 
@@ -22,17 +23,24 @@ clusters:
     - momentum
   reversal_flow: [triple_reversion_flow]
   low_beta: [low_beta_trend]
+  p_top30: [p_top30]
+  vwap_event: [vwap_event]
 
 cluster_caps:
   carry: 0.50
   trend: 0.50
   reversal_flow: 0.25
   low_beta: 0.10
+  p_top30: 0.20
+  vwap_event: 0.20
 
 # Share of portfolio variance contributed by each cluster (training-window
-# covariance).  Trend is capped at 45%; the other three are unconstrained.
+# covariance).  Trend 45% is carried over from the prior default; the two new
+# clusters are each capped at 20%.
 cluster_risk_caps:
   trend: 0.45
+  p_top30: 0.20
+  vwap_event: 0.20
 
 covariance: ledoit_wolf_scaled_identity
 within_cluster: erc
@@ -43,10 +51,11 @@ bootstrap:
   seed: 42
 
 walk_forward:
-  first_test: 2022-01-01
+  first_test: 2023-01-01
+  training_start: 2022-04-16
   step_months: 6
   expanding: true
-  n_folds: 10
+  n_folds: 8
 
 volatility_target:
   target_vol: 0.10
@@ -54,33 +63,47 @@ volatility_target:
   lower_scale: 0.5
   upper_scale: 1.5
 
+alt_alpha:
+  p_top30:
+    description: Quandora participation P, point-in-time top-30, hold 3 days
+    holding_days: 3
+    allocation_cost_bps: 7.0
+  vwap_event:
+    description: walk-forward top-8 VWAP-dip event ensemble
+    top_k: 8
+    allocation_cost_bps: 14.0
+
 # Base weights before the daily causal volatility scaling; this is the
-# last-fold (trained through 2026-06-30, applied 2026-07-01 -> 2026-11-30)
+# last-fold (trained through 2026-06-30, applied 2026-07-01 -> 2026-12-19)
 # allocation snapshot.  The live target is weights * volatility scale.
 weights:
-  turtle: 0.014565597936664036
-  spot_perp_carry: 0.4999999999999999
-  triple_reversion_flow: 0.23573356707720822
-  quality_momentum_lowvol: 0.016248373496118178
-  regime_trend_blend: 0.031251655076042786
-  low_beta_trend: 0.045129411142424636
-  multihorizon_trend: 0.008603693887893723
-  keltner_breakout: 0.008992022052950762
-  dual_momentum: 0.03649761950254925
-  range_expansion: 0.03435328092444694
-  momentum: 0.06862477890370146
+  turtle: 0.0052569199079475
+  spot_perp_carry: 0.4568776439453488
+  triple_reversion_flow: 0.170206666611497
+  quality_momentum_lowvol: 0.00604118656364
+  regime_trend_blend: 0.0100598123126582
+  low_beta_trend: 0.0205112049255725
+  multihorizon_trend: 0.003172142770739
+  keltner_breakout: 0.0033878828014268
+  dual_momentum: 0.0119781127338752
+  range_expansion: 0.0136849733810438
+  momentum: 0.0203901176776697
+  p_top30: 0.1176815288776866
+  vwap_event: 0.1607518074908944
 
 average_walk_forward_weights:
-  turtle: 0.01523997910720806
-  spot_perp_carry: 0.5
-  triple_reversion_flow: 0.21477102975804027
-  quality_momentum_lowvol: 0.016892599781443075
-  regime_trend_blend: 0.0344859233097554
-  low_beta_trend: 0.04836772420991639
-  multihorizon_trend: 0.008980723152413298
-  keltner_breakout: 0.009327906242469977
-  dual_momentum: 0.040040149656950005
-  range_expansion: 0.03498327364058923
-  momentum: 0.07691069114121431
+  turtle: 0.005713081462653187
+  spot_perp_carry: 0.4279735231201411
+  triple_reversion_flow: 0.19202115280386
+  quality_momentum_lowvol: 0.008510372247122887
+  regime_trend_blend: 0.01146817778746278
+  low_beta_trend: 0.03625331595756838
+  multihorizon_trend: 0.0036220812915349
+  keltner_breakout: 0.004376701567443323
+  dual_momentum: 0.01368555942315572
+  range_expansion: 0.01567878216376689
+  momentum: 0.02270065231319342
+  p_top30: 0.0891782332549876
+  vwap_event: 0.1688183666071093
 
 last_volatility_scale: 1.5

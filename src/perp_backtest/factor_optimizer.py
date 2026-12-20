@@ -1,9 +1,10 @@
-"""Robust portfolio construction for the eleven-factor strategy.
+"""Robust portfolio construction for the eleven-factor core plus alt-alpha sleeves.
 
 The design follows four layers:
 
-1. cluster risk budgets: carry, trend (including Momentum), reversal/flow, low-beta,
-   plus an upper cap on the trend cluster's contribution to portfolio variance;
+1. cluster risk budgets: carry, trend (including Momentum), reversal/flow, low-beta
+   and the optional P top-30 / VWAP-dip event clusters, plus caps on their
+   contribution to portfolio variance;
 2. Ledoit-Wolf covariance shrinkage, within-cluster ERC, and capped max Sharpe;
 3. circular block-bootstrap averaging of the fitted weights;
 4. causal walk-forward weights and optional portfolio volatility targeting.
@@ -43,9 +44,27 @@ CLUSTER_ORDER = tuple(FACTOR_CLUSTERS)
 # Maximum cluster weights.  Carry is intentionally capped at 50%; the other
 # caps prevent a single cluster from taking over the remaining budget.
 CLUSTER_CAPS = {"carry": 0.50, "trend": 0.50, "reversal_flow": 0.25, "low_beta": 0.10}
-# The promoted default also caps each cluster's share of portfolio variance.
-# At the 2026-12-20 promotion this is the "trend risk cap 45%" candidate.
+# Core-cluster risk caps: the 2026-12-20 (pre-alt-alpha) default.
 CLUSTER_RISK_CAPS = {"trend": 0.45}
+
+# The current default adds two research-validated alpha sleeves in separate
+# clusters.  Keep the original eleven-factor constants above intact for the
+# historical reports and research scripts.
+ALT_ALPHA_CLUSTERS: dict[str, tuple[str, ...]] = {
+    "p_top30": ("p_top30",),
+    "vwap_event": ("vwap_event",),
+}
+DEFAULT_FACTOR_CLUSTERS = {**FACTOR_CLUSTERS, **ALT_ALPHA_CLUSTERS}
+DEFAULT_CLUSTER_CAPS = {
+    **CLUSTER_CAPS,
+    "p_top30": 0.20,
+    "vwap_event": 0.20,
+}
+DEFAULT_CLUSTER_RISK_CAPS = {
+    **CLUSTER_RISK_CAPS,
+    "p_top30": 0.20,
+    "vwap_event": 0.20,
+}
 
 
 def ledoit_wolf_covariance(returns: pd.DataFrame) -> tuple[np.ndarray, float]:
@@ -618,9 +637,13 @@ def cpcv_cluster_validation(
 
 
 __all__ = [
+    "ALT_ALPHA_CLUSTERS",
     "CLUSTER_CAPS",
     "CLUSTER_ORDER",
     "CLUSTER_RISK_CAPS",
+    "DEFAULT_CLUSTER_CAPS",
+    "DEFAULT_CLUSTER_RISK_CAPS",
+    "DEFAULT_FACTOR_CLUSTERS",
     "FACTOR_CLUSTERS",
     "WalkForwardFold",
     "apply_causal_volatility_target",

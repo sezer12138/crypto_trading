@@ -56,10 +56,17 @@ FACTOR_ZOO_NAMES = (
 )
 FACTOR_PORTFOLIO_NAMES = (TURTLE_FACTOR, *FACTOR_ZOO_NAMES)
 EXTENDED_FACTOR_PORTFOLIO_NAMES = (*FACTOR_PORTFOLIO_NAMES, MOMENTUM_FACTOR)
+P_TOP30_FACTOR = "p_top30"
+VWAP_EVENT_FACTOR = "vwap_event"
+ALT_ALPHA_FACTOR_NAMES = (P_TOP30_FACTOR, VWAP_EVENT_FACTOR)
+DEFAULT_FACTOR_PORTFOLIO_NAMES = (
+    *EXTENDED_FACTOR_PORTFOLIO_NAMES,
+    *ALT_ALPHA_FACTOR_NAMES,
+)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PORTFOLIO_CONFIG = PROJECT_ROOT / "config" / "factor_portfolio_default.yaml"
 LEGACY_PORTFOLIO_CONFIG = PROJECT_ROOT / "config" / "factor_portfolio_legacy_10.yaml"
-DEFAULT_PORTFOLIO_METHOD = "walk_forward_cluster_risk_cap_vol_target"
+DEFAULT_PORTFOLIO_METHOD = "walk_forward_cluster_risk_cap_alt_alpha_vol_target"
 LEGACY_PORTFOLIO_METHOD = "bounded_recommended"
 
 
@@ -72,7 +79,27 @@ def load_momentum_factor_returns(results_dir: str | Path) -> pd.Series:
     return equity.pct_change().fillna(0.0).rename(MOMENTUM_FACTOR)
 
 
-def load_factor_returns(results_dir: str | Path, *, include_momentum: bool = False) -> pd.DataFrame:
+def load_alt_alpha_returns(results_dir: str | Path) -> pd.DataFrame:
+    """Load the P top-30 and VWAP-dip event daily net-return sleeves."""
+    results_dir = Path(results_dir)
+    columns = {}
+    for name, filename in (
+        (P_TOP30_FACTOR, "factor_p_top30_equity.csv"),
+        (VWAP_EVENT_FACTOR, "factor_vwap_event_equity.csv"),
+    ):
+        equity = pd.read_csv(results_dir / filename, index_col=0, parse_dates=True).iloc[:, 0]
+        if not isinstance(equity.index, pd.DatetimeIndex):
+            equity.index = pd.to_datetime(equity.index, utc=True)
+        columns[name] = equity.pct_change().fillna(0.0)
+    return pd.DataFrame(columns)
+
+
+def load_factor_returns(
+    results_dir: str | Path,
+    *,
+    include_momentum: bool = False,
+    include_alt_alpha: bool = False,
+) -> pd.DataFrame:
     """Load the daily factor return streams from saved equity curves."""
     results_dir = Path(results_dir)
     returns: dict[str, pd.Series] = {}
@@ -98,6 +125,10 @@ def load_factor_returns(results_dir: str | Path, *, include_momentum: bool = Fal
         if not momentum.index.equals(frame.index):
             raise ValueError("Momentum factor index does not match the factor-zoo index")
         frame[MOMENTUM_FACTOR] = momentum
+    if include_alt_alpha:
+        # Both candidate series start after the 11-factor panel; inner join keeps
+        # only dates where every default sleeve is live.
+        frame = frame.join(load_alt_alpha_returns(results_dir), how="inner").dropna()
     return frame
 
 
@@ -118,8 +149,8 @@ def _load_weights(path: str | Path, names: tuple[str, ...], label: str) -> pd.Se
 def load_default_portfolio_weights(
     path: str | Path = DEFAULT_PORTFOLIO_CONFIG,
 ) -> pd.Series:
-    """Load the current default 11-factor base weights (before volatility scaling)."""
-    return _load_weights(path, EXTENDED_FACTOR_PORTFOLIO_NAMES, "default").rename("default")
+    """Load the current 13-factor default base weights (before volatility scaling)."""
+    return _load_weights(path, DEFAULT_FACTOR_PORTFOLIO_NAMES, "default").rename("default")
 
 
 def load_legacy_portfolio_weights(
@@ -239,8 +270,12 @@ def simulate_daily_rebalanced_portfolio(
 
 
 __all__ = [
+    "ALT_ALPHA_FACTOR_NAMES",
+    "DEFAULT_FACTOR_PORTFOLIO_NAMES",
     "DEFAULT_PORTFOLIO_CONFIG",
     "DEFAULT_PORTFOLIO_METHOD",
+    "P_TOP30_FACTOR",
+    "VWAP_EVENT_FACTOR",
     "LEGACY_PORTFOLIO_CONFIG",
     "LEGACY_PORTFOLIO_METHOD",
     "EXTENDED_FACTOR_PORTFOLIO_NAMES",
@@ -250,6 +285,7 @@ __all__ = [
     "MOMENTUM_FACTOR",
     "fit_bounded_sharpe_weights",
     "fit_ols_weights",
+    "load_alt_alpha_returns",
     "load_factor_returns",
     "load_momentum_factor_returns",
     "load_default_portfolio_weights",

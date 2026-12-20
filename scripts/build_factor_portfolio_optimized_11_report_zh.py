@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Generate the detailed Chinese report for the optimized eleven-factor portfolio.
+"""Generate the historical Chinese report for the optimized eleven-factor portfolio.
 
 It reads the refetched walk-forward artifacts (2026-12-19) and adds per-sleeve
 strategy detail, return distributions, annual returns and a simple contribution
 decomposition.  The Markdown body is also converted to a standalone HTML report.
+This documents the previous 11-factor default; the current 13-factor default
+report is in ``results/factor13_default_20261220/``.
 """
 
 from __future__ import annotations

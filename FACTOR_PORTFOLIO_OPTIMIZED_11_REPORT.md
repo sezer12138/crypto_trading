@@ -1,5 +1,10 @@
 # Optimized 11-Factor Portfolio — Cluster Risk Budget + Walk-Forward
 
+> **Superseded on 2026-12-20.** The current default is the 13-factor portfolio with
+> P top-30 (hold 3 days) and VWAP-dip event clusters; see
+> `FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md`. This file documents the previous
+> default and remains a historical reference.
+
 Date: 2026-12-20. This updates the 2026-12-18 report with the promoted
 trend-risk-cap default. The strategy combines eleven sleeves: Turtle, the nine
 factor-zoo factors and the built-in Momentum strategy.

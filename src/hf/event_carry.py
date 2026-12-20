@@ -156,7 +156,13 @@ def make_walk_forward_folds(
     step_months: int = 6,
     start: str = "2020-10-16",
 ) -> list[tuple[pd.Timestamp, pd.Timestamp, pd.Timestamp]]:
-    """Return (validation_start, test_start, test_end) tuples for rolling folds."""
+    """Return (validation_start, test_start, test_end) tuples for rolling folds.
+
+    If the data end falls inside the next six-month test window, the final
+    partial window is included (validation still ends before test_start).  This
+    lets a refreshed backtest run through the latest available data without
+    discarding the most recent weeks.
+    """
     folds: list[tuple[pd.Timestamp, pd.Timestamp, pd.Timestamp]] = []
     cur = pd.Timestamp(start, tz="UTC")
     data_end = index.max() + pd.Timedelta(days=1)
@@ -164,9 +170,11 @@ def make_walk_forward_folds(
         train_end = cur + pd.DateOffset(months=train_months)
         val_end = train_end + pd.DateOffset(months=val_months)
         test_end = val_end + pd.DateOffset(months=test_months)
+        if val_end >= data_end:
+            break
+        folds.append((train_end, val_end, min(test_end, data_end)))
         if test_end > data_end:
             break
-        folds.append((train_end, val_end, test_end))
         cur = cur + pd.DateOffset(months=step_months)
     return folds
 

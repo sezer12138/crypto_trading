@@ -12,6 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from perp_backtest.factor_portfolio import (  # noqa: E402
+    DEFAULT_FACTOR_PORTFOLIO_NAMES,
     DEFAULT_PORTFOLIO_METHOD,
     EXTENDED_FACTOR_PORTFOLIO_NAMES,
     FACTOR_PORTFOLIO_NAMES,
@@ -25,9 +26,9 @@ from perp_backtest.factor_portfolio import (  # noqa: E402
     simulate_daily_rebalanced_portfolio,
 )
 from perp_backtest.factor_optimizer import (  # noqa: E402
-    CLUSTER_CAPS,
-    CLUSTER_RISK_CAPS,
-    FACTOR_CLUSTERS,
+    DEFAULT_CLUSTER_CAPS,
+    DEFAULT_CLUSTER_RISK_CAPS,
+    DEFAULT_FACTOR_CLUSTERS,
 )
 
 
@@ -57,12 +58,12 @@ def test_factor_portfolio_has_ten_unique_sleeves():
 
 def test_committed_default_weights_are_valid_and_complete():
     weights = load_default_portfolio_weights()
-    assert list(weights.index) == list(EXTENDED_FACTOR_PORTFOLIO_NAMES)
+    assert list(weights.index) == list(DEFAULT_FACTOR_PORTFOLIO_NAMES)
     assert abs(weights.sum() - 1.0) < 1e-9
     assert (weights >= 0).all()
-    for cluster, names in FACTOR_CLUSTERS.items():
-        assert weights[list(names)].sum() <= CLUSTER_CAPS[cluster] + 1e-7
-    assert DEFAULT_PORTFOLIO_METHOD == "walk_forward_cluster_risk_cap_vol_target"
+    for cluster, names in DEFAULT_FACTOR_CLUSTERS.items():
+        assert weights[list(names)].sum() <= DEFAULT_CLUSTER_CAPS[cluster] + 1e-7
+    assert DEFAULT_PORTFOLIO_METHOD == "walk_forward_cluster_risk_cap_alt_alpha_vol_target"
 
     legacy = load_legacy_portfolio_weights()
     assert list(legacy.index) == list(FACTOR_PORTFOLIO_NAMES)
@@ -72,11 +73,13 @@ def test_committed_default_weights_are_valid_and_complete():
     assert LEGACY_PORTFOLIO_METHOD == "bounded_recommended"
 
 
-def test_committed_default_config_declares_the_trend_risk_cap():
+def test_committed_default_config_declares_the_alt_alpha_risk_caps():
     import yaml
 
     config = yaml.safe_load((PROJECT_ROOT / "config" / "factor_portfolio_default.yaml").read_text())
-    assert config["cluster_risk_caps"] == CLUSTER_RISK_CAPS
+    assert config["cluster_risk_caps"] == DEFAULT_CLUSTER_RISK_CAPS
+    assert config["cluster_caps"] == DEFAULT_CLUSTER_CAPS
+    assert set(config["weights"]) == set(DEFAULT_FACTOR_PORTFOLIO_NAMES)
     assert config["method"] == DEFAULT_PORTFOLIO_METHOD
 
 
@@ -129,3 +132,15 @@ def test_load_factor_returns_builds_turtle_average(tmp_path):
     extended = load_factor_returns(tmp_path, include_momentum=True)
     assert list(extended.columns) == list(EXTENDED_FACTOR_PORTFOLIO_NAMES)
     assert extended[MOMENTUM_FACTOR].iloc[2] > 0.0
+    pd.DataFrame({"equity": [100, 100, 101, 101]}, index=index).to_csv(
+        tmp_path / "factor_p_top30_equity.csv"
+    )
+    pd.DataFrame({"equity": [100, 100, 100, 102]}, index=index).to_csv(
+        tmp_path / "factor_vwap_event_equity.csv"
+    )
+    default13 = load_factor_returns(
+        tmp_path, include_momentum=True, include_alt_alpha=True
+    )
+    assert list(default13.columns) == list(DEFAULT_FACTOR_PORTFOLIO_NAMES)
+    assert default13["p_top30"].iloc[2] > 0.0
+    assert default13["vwap_event"].iloc[3] > 0.0

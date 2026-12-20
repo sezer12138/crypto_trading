@@ -38,7 +38,7 @@ from strategies.momentum_profiles import build_momentum_strategy  # noqa: E402
 
 MOMENTUM_SYMBOLS = ("BTCUSDT", "ETHUSDT", "SOLUSDT")
 START = pd.Timestamp("2020-01-01", tz="UTC")
-END = pd.Timestamp("2026-11-30", tz="UTC")
+END = pd.Timestamp("2026-12-19", tz="UTC")
 
 
 def _run_coin(symbol: str, cache_dir: Path) -> tuple[pd.Series, dict]:
