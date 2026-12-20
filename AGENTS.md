@@ -124,15 +124,11 @@ python scripts/backtest_turtle.py
 # Nine newly mined Turtle-style factors (2026-12-18); writes factor_zoo_summary.json
 python scripts/backtest_factor_zoo.py
 
-# Fit the ten-factor linear-regression portfolio on dev and evaluate OOS
+# Legacy 10-factor linear-regression baseline (not the current default)
 python scripts/backtest_factor_portfolio.py
 
-# Build the five-year HTML/Markdown report for the current default portfolio
-python scripts/build_factor_portfolio_report.py
-
-# Optional eleventh sleeve: built-in Momentum on BTC/ETH/SOL spot 1h
+# Eleventh core sleeve: built-in Momentum on BTC/ETH/SOL spot 1h
 python scripts/build_momentum_factor.py
-python scripts/evaluate_momentum_addition.py
 
 # Walk-forward default 13-factor optimization: 11-factor core + P top-30 +
 # VWAP event, cluster caps, shrinkage, bootstrap, vol target, CPCV and DSR
@@ -376,80 +372,59 @@ Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by
   synthetic spot leg in the same 5x cross-margin account.
 - Tests: `tests/test_factor_zoo.py`.
 
-### Factor Portfolio (`src/perp_backtest/factor_portfolio.py`, 2026-12-18)
+### Factor Portfolio (`src/perp_backtest/factor_portfolio.py`, updated 2026-12-20)
 
 - **Current default strategy:** `DEFAULT_PORTFOLIO_METHOD =
-  "walk_forward_cluster_risk_cap_alt_alpha_vol_target"` (promoted 2026-12-20; see Factor
-  Optimizer below). It adds `p_top30` (hold 3 days) and `vwap_event` as two separate
-  clusters to the original eleven sleeves. `config/factor_portfolio_default.yaml` records
-  six clusters and their caps plus the final-fold/average weights;
-  `load_default_portfolio_weights()` returns all 13 base weights.
-  `load_factor_returns(..., include_alt_alpha=True)` loads the two alt-alpha series
-  (`factor_p_top30_equity.csv`, `factor_vwap_event_equity.csv`).
+  "walk_forward_cluster_risk_cap_alt_alpha_vol_target"`. The default is the
+  thirteen-sleeve portfolio: the original eleven sleeves plus `p_top30` (hold 3 days)
+  and `vwap_event`. `config/factor_portfolio_default.yaml` records the six clusters,
+  caps, walk-forward settings, and final/average weights. `load_default_portfolio_weights()`
+  returns all 13 base weights.
+- Factor return loaders: `load_factor_returns(..., include_momentum=True)` returns the
+  eleven core sleeves; `include_alt_alpha=True` joins the two alt-alpha series and yields
+  the 2022-04-16-onward 13-column panel. The alt series are expected as
+  `factor_p_top30_equity.csv` and `factor_vwap_event_equity.csv` in the results directory.
+  `load_alt_alpha_returns()` reads those two files.
 - **Legacy baseline:** `LEGACY_PORTFOLIO_METHOD = "bounded_recommended"` and
-  `config/factor_portfolio_legacy_10.yaml`, loaded by `load_legacy_portfolio_weights()`. It is
-  the previous 1%-50% ten-factor static regression blend.
-- Combines the ten factor sleeves: `turtle` (equal-weight daily-return blend of System 1 and
-  System 2) plus the nine factor-zoo builders.
-- `fit_ols_weights` uses no-intercept OLS of a constant target on daily returns; its weight
-  direction is the maximum-Sharpe linear blend. The unconstrained fit gives 97.44% to
-  `spot_perp_carry` and is only a diagnostic.
-- `fit_bounded_sharpe_weights` solves the same Sharpe objective with long-only box constraints
-  (default 1% minimum, 50% maximum, sum 1). `simulate_daily_rebalanced_portfolio` adds a 5 bps
-  cost on factor-allocation turnover. The legacy `scripts/backtest_factor_portfolio.py` fits on
-  2020-2023 only and evaluates 2024-2026 frozen; outputs are
-  `results/factor_portfolio_summary.json`, `factor_portfolio_weights.csv`, and
-  `factor_portfolio_equity.csv`.
-- The legacy bounded portfolio has full Sharpe 2.84 and OOS Sharpe 1.66 after cost. The
-  unconstrained OLS portfolio has full Sharpe 8.72 but is almost entirely carry. The equal
-  weight benchmark is 1.96 full / 0.93 OOS. See `FACTOR_PORTFOLIO_REPORT.md`; OOS is
-  retrospective (the 50% cap sensitivity was inspected) and the underlying factors were
-  heavily screened. Not a live-ready allocation.
-- `scripts/build_factor_portfolio_report.py` writes the legacy five-year report
-  (`FACTOR_PORTFOLIO_5Y_REPORT.md`, `results/factor_portfolio_5y_report.html` and
-  `results/factor_portfolio_5y_summary.json`). For 2021-12-01 -> 2026-11-30 the legacy
-  bounded portfolio has Sharpe 1.73, CAGR 16.94%, vol 9.27%, max DD -5.84% after the 5 bps
-  allocation-turnover cost. That window includes part of the fit period; the clean
-  2024-2026 OOS Sharpe is 1.66.
-- Momentum sleeve: `load_factor_returns(..., include_momentum=True)` appends
-  `MOMENTUM_FACTOR` from `results/factor_momentum_equity.csv` (`EXTENDED_FACTOR_PORTFOLIO_NAMES`).
-  `scripts/build_momentum_factor.py` reconstructs the built-in `MomentumStrategy` on BTC/ETH/SOL
-  spot 1h with the default 1500h trend filter and 30% vol target. `scripts/evaluate_momentum_addition.py`
-  refits the same 1%-50% constrained blend: Momentum gets the 1% floor and Sharpe is essentially
-  unchanged (2.840 -> 2.842). Without the 1% floor it earns 8.69% and Sharpe rises to 2.977
-  (OOS 1.815), but CAGR falls from 36.33% to 32.77% and three old sleeves go to zero. That test
-  predates the robust optimizer's promotion of the eleven-factor version; see
-  `FACTOR_PORTFOLIO_MOMENTUM_REPORT.md`.
-- Method review: `FACTOR_COMBINATION_METHODS_RESEARCH.md` covers 1/N, inverse-vol, ERC,
-  min-variance, max-diversification, HRP, shrinkage covariance, resampled optimization,
-  Black-Litterman, vol targeting and validation. Its quick diagnostic shows risk-based methods
-  outperform the capped default in Sharpe mainly because they load 74%-99% on carry.
+  `config/factor_portfolio_legacy_10.yaml`, loaded by `load_legacy_portfolio_weights()`.
+  It is the earlier 1%-50% ten-factor static regression blend and is kept only for
+  historical comparison. `scripts/backtest_factor_portfolio.py` still runs that legacy
+  comparison; it is not the default strategy.
+- The default 13-sleeve configuration is in `config/factor_portfolio_default.yaml`
+  (`DEFAULT_FACTOR_CLUSTERS`, `DEFAULT_CLUSTER_CAPS`, `DEFAULT_CLUSTER_RISK_CAPS` in
+  `factor_optimizer.py`). The original `FACTOR_CLUSTERS` / `CLUSTER_CAPS` /
+  `CLUSTER_RISK_CAPS` remain the four-cluster 11-factor core.
+- `scripts/build_momentum_factor.py` rebuilds the built-in Momentum sleeve from
+  BTC/ETH/SOL spot 1h data (1500h trend filter, 30% vol target, current `END`
+  date 2026-12-19). `load_factor_returns(..., include_momentum=True)` loads
+  `results/<results-dir>/factor_momentum_equity.csv`.
+- Legacy helpers `fit_ols_weights`, `fit_bounded_sharpe_weights`,
+  `simulate_daily_rebalanced_portfolio`, and the old ten-factor paths remain in
+  `factor_portfolio.py` for historical comparisons only.
 - Tests: `tests/test_factor_portfolio.py`.
 
-### Factor Optimizer (`src/perp_backtest/factor_optimizer.py`, 2026-12-18)
+### Factor Optimizer (`src/perp_backtest/factor_optimizer.py`, updated 2026-12-20)
 
-- Implements the recommended robust pipeline for the eleven core sleeves and the two
-  alt-alpha clusters: `FACTOR_CLUSTERS`/`CLUSTER_CAPS`/`CLUSTER_RISK_CAPS` describe the
-  4-cluster 11-factor core; `DEFAULT_FACTOR_CLUSTERS`/`DEFAULT_CLUSTER_CAPS`/
-  `DEFAULT_CLUSTER_RISK_CAPS` add `p_top30` and `vwap_event` at 20% weight and risk caps.
-  It uses Ledoit-Wolf shrunk covariance, within-cluster ERC, capped cluster max Sharpe,
-  circular block-bootstrap averaging (100 draws, 20-day blocks), and a causal 10% volatility
-  target (trailing 60-day vol, scale 0.5-1.5).
-- The current default uses expanding training, first test **2023-01-01**, six-month steps,
-  eight folds through 2026-12-19. The final walk-forward (after 5 bps allocation cost) has
-  Sharpe **2.739**, CAGR 25.74%, vol 8.50%, max DD -3.59%. The same-window old 11-factor
-  default has Sharpe 2.214; the same-fold 11-factor refit baseline is 2.038. CPCV median
-  2.560 / min 1.530, DSR N=100 z=3.43 / p=0.0003.
-  See `FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md` and
-  `results/factor13_default_20261220/`.
-- **Previous default (history):** the 11-factor trend-risk-cap-45 variant used first test
-  2022-01-01 and had Sharpe 1.905 on 2022-2026; use `--no-alt-alpha` on
-  `optimize_factor_portfolio.py` (and pass `--first-test 2022-01-01`) to reproduce that
-  research version. See `FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md`.
-- `factor_optimizer_v2.py` keeps the research alternatives used to select the risk cap
-  (risk parity, inverse vol, method averaging, grouped trend, scale bands); the comparison
-  script is `scripts/optimize_factor_portfolio_v2.py`.
-- Tests: `tests/test_factor_optimizer.py`, `tests/test_factor_optimizer_v2.py`.
+- The default pipeline uses six clusters: four core clusters (carry, trend incl.
+  momentum, reversal_flow, low_beta) plus `p_top30` and `vwap_event`. Core caps are
+  50/50/25/10%; the two alt clusters each have a 20% weight cap and a 20% risk-contribution
+  cap; the trend cluster retains a 45% risk-contribution cap.
+- Methods: Ledoit-Wolf covariance shrinkage, within-cluster ERC, capped cluster
+  max-Sharpe with risk-contribution constraints (SciPy SLSQP), circular block
+  bootstrap (100 draws, 20-day blocks), and a causal 10% volatility target (60-day
+  lookback, scale 0.5-1.5). Costs are 5 bps on allocation turnover.
+- Default walk-forward: expanding training, first test **2023-01-01**, six-month
+  steps, eight folds through 2026-12-19. The final result (after 5 bps cost) is
+  Sharpe **2.739**, CAGR 25.74%, vol 8.50%, max DD -3.59%; same-fold 11-factor refit
+  baseline is 2.038; same-window previous 11-factor default is 2.214. CPCV median
+  2.560 / min 1.530; DSR N=100 z=3.43 / p=0.0003. See
+  `FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md` and
+  `results/factor13_default_20261220/factor_portfolio_optimized_13_summary.json`.
+- To reproduce the previous 11-factor trend-risk-cap 45% research version, pass
+  `--no-alt-alpha --first-test 2022-01-01` to `scripts/optimize_factor_portfolio.py`.
+  It writes the `factor_portfolio_optimized_11_*` prefix in that mode; the default
+  mode writes `factor_portfolio_optimized_13_*`.
+- Tests: `tests/test_factor_optimizer.py`.
 
 ### Optimization Layer (`src/optimization/`, `scripts/`)
 

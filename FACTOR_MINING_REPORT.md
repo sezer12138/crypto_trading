@@ -227,7 +227,7 @@ blend exceeded 1.5).
 ## Follow-up: ten-factor linear-regression portfolio
 
 The default Turtle factor and the nine factors above are combined in
-`src/perp_backtest/factor_portfolio.py`; see `FACTOR_PORTFOLIO_REPORT.md`.
+`src/perp_backtest/factor_portfolio.py`; see `FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md`.
 The unconstrained OLS max-Sharpe blend is 97.44% carry.  The recommended
 1%-50% box-constrained blend has full Sharpe 2.84 and OOS Sharpe 1.66 after a
 5 bps daily allocation-turnover cost.

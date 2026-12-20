@@ -50,9 +50,6 @@ from perp_backtest.factor_portfolio import (  # noqa: E402
     load_factor_returns,
 )
 
-OUTPUT_STEM = "factor_portfolio_optimized_13"
-
-
 def _metric(returns: pd.Series, start: str | None = None, end: str | None = None) -> dict:
     series = returns if start is None else returns.loc[start:end]
     return series_metrics(series)
@@ -94,6 +91,9 @@ def main() -> int:
     args = parser.parse_args()
     results_dir = Path(args.results_dir)
     use_alt_alpha = not args.no_alt_alpha
+    output_stem = (
+        "factor_portfolio_optimized_13" if use_alt_alpha else "factor_portfolio_optimized_11"
+    )
     loaded = load_factor_returns(
         results_dir, include_momentum=True, include_alt_alpha=use_alt_alpha
     )
@@ -228,7 +228,7 @@ def main() -> int:
         "cpcv": cpcv,
         "deflated_sharpe": dsr,
     }
-    (results_dir / f"{OUTPUT_STEM}_summary.json").write_text(json.dumps(summary, indent=2))
+    (results_dir / f"{output_stem}_summary.json").write_text(json.dumps(summary, indent=2))
     out = pd.DataFrame(
         {
             "base_net_return": base_net,
@@ -236,11 +236,11 @@ def main() -> int:
             "vol_scale": scale,
         }
     )
-    out.to_csv(results_dir / f"{OUTPUT_STEM}_returns.csv")
+    out.to_csv(results_dir / f"{output_stem}_returns.csv")
     (1.0 + out[["base_net_return", "vol_targeted_net_return"]]).cumprod().mul(10_000).to_csv(
-        results_dir / f"{OUTPUT_STEM}_equity.csv"
+        results_dir / f"{output_stem}_equity.csv"
     )
-    wf.to_csv(results_dir / f"{OUTPUT_STEM}_weights.csv")
+    wf.to_csv(results_dir / f"{output_stem}_weights.csv")
 
     print("\nWalk-forward results (after allocation cost):")
     for label, series in (("base", base_net), ("vol-targeted", vt_net)):
@@ -250,7 +250,7 @@ def main() -> int:
             f"vol {m['annual_vol_pct']:.2f}% | maxDD {m['max_drawdown_pct']:.2f}% | "
             f"total {m['total_return_pct']:.1f}%"
         )
-    print("Saved", results_dir / f"{OUTPUT_STEM}_summary.json")
+    print("Saved", results_dir / f"{output_stem}_summary.json")
     print(
         "CPCV: median Sharpe "
         f"{cpcv['median_sharpe']:.2f}, min {cpcv['min_sharpe']:.2f}, "

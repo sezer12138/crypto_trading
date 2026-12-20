@@ -7,7 +7,7 @@ backtest on the current daily factor returns.
 > **Historical note:** this memo was written before the cluster/walk-forward
 > optimizer was promoted. "Current default" in the diagnostic table refers to
 > the legacy ten-factor static baseline. The current default is now the
-> optimized eleven-factor strategy in `FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md`.
+> optimized 13-factor strategy in `FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md`.
 
 ## Bottom line
 
