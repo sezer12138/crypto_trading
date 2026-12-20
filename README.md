@@ -230,6 +230,79 @@ rebalance was also submitted to testnet (21 USD-M orders + 2 spot orders), after
 read-only check confirmed the spot plan contained only BTC/ETH.  The 2 USD-M targets
 below minNotional (FIL/LTC) were skipped and left as cash.
 
+### OKX demo lane（13-factor，独立于 Binance testnet）
+
+`scripts/run_factor_okx_demo.py` is a separate OKX demo executor for the same 13-factor
+symbol targets. It shares only the exchange-free strategy targets and planner; it does
+not use any Binance exchange client or write any Binance testnet plan or order file.
+
+- Credentials: put `OKX_DEMO_API_KEY`, `OKX_DEMO_API_SECRET`, and
+  `OKX_DEMO_API_PASSPHRASE` in the root `.env` (names are also in `.env.example`).
+  The OKX demo lane never reads `BINANCE_*` or the Momentum lane's `OKX_API_*` names.
+- Demo only: the dedicated client always sends `x-simulated-trading: 1` and has no live
+  switch. The REST base defaults to `https://openapi.okx.com`; override it with
+  `OKX_DEMO_BASE_URL` for a regional domain (for example `https://us.okx.com`).
+- OKX account prerequisites: the demo account must not be in Spot mode (`acctLv` 2/3/4)
+  and must use net position mode (`posMode=net_mode`, 买卖模式). The API key needs trade
+  permission. Spot carry additionally needs spot trading enabled on the same account.
+- Market mapping: Binance-style target symbols are mapped to OKX linear USDT SWAPs
+  (`BTCUSDT` → `BTC-USDT-SWAP`). SWAP plan quantities are contracts; `markPx × ctVal` is
+  used as the planner's USD notional per contract, and `lotSz` / `minSz` are enforced in
+  contracts. Targets below the minimum order size are skipped and left as cash.
+- OKX demo publishes a smaller instrument universe than live (193 SWAPs in the current
+  demo response vs 571 live). Targets whose instrument is absent from the demo list are
+  skipped with reason `unavailable_in_demo` and left as cash; the rest of the plan is
+  unchanged. As of this writing APT/FET/UNI are absent. A held position whose instrument
+  is missing still fails loudly instead of being silently ignored.
+- Equity basis is OKX `totalEq` (USD). Unlike Binance testnet's two accounts, spot and
+  swaps share one OKX account: the spot carry leg is sized from the same equity and
+  needs free USDT. If that is not available, execution refuses instead of silently
+  shrinking the plan. Use `--no-spot-carry` to trade only the SWAP leg.
+- Outputs stay under `data/live/factor13_okx_demo/`: `okx_demo_last_plan.json`,
+  `okx_demo_orders.jsonl`. The shared shadow state and target CSV are read from
+  `data/live/factor13_shadow/`. A read-only dashboard is available (below); there is no
+  scheduler integration yet.
+
+```bash
+# .env: OKX_DEMO_API_KEY=..., OKX_DEMO_API_SECRET=..., OKX_DEMO_API_PASSPHRASE=...
+python scripts/run_factor_okx_demo.py --check
+python scripts/run_factor_okx_demo.py --once                 # plan only
+python scripts/run_factor_okx_demo.py --once --execute      # submit OKX demo orders
+python scripts/run_factor_okx_demo.py --check --no-spot-carry
+```
+
+`--execute` refuses to run when OKX SWAP open orders exist (or, for spot carry, when
+spot orders exist on the carry symbols), when the account mode/position mode is wrong, or
+when the spot BUY orders need more free USDT than the account has. Orders use `clOrdId`
+idempotency (`f13okx<date><digest>` for SWAP, `f13okxs<date><digest>` for spot), set cross
+leverage per SWAP symbol, and are never retried automatically after an ambiguous network
+error — query the order by `clOrdId` first.
+
+### OKX demo dashboard（只读）
+
+`scripts/run_factor_okx_demo_dashboard.py` serves an independent local dashboard for the
+OKX demo lane. It uses only OKX read endpoints plus the OKX demo metric files and the
+shared shadow target CSV; it never places orders, never exposes API keys and does not
+import the Binance testnet clients. Its default port is 8766 (the Binance dashboard uses
+8765), so both can run at the same time.
+
+```bash
+python scripts/run_factor_okx_demo_dashboard.py
+# open http://127.0.0.1:8766/
+# optional: --port 8766 --host 127.0.0.1 --refresh 10 --state-dir ... --shadow-dir ...
+```
+
+The page shows totalEq (USD), PnL since the dashboard baseline, unrealized PnL, free
+USDT, actual vs target SWAP gross/net weight, spot carry value, initial-margin use, open
+orders, the last plan and its skipped targets, SWAP positions vs target, the spot carry
+leg, and recent orders from `okx_demo_orders.jsonl`, with an auto-refreshing PnL curve.
+On the first successful snapshot it creates
+`data/live/factor13_okx_demo/equity_baseline.json` from the last plan's equity (or the
+current totalEq if there is no plan) and appends every snapshot to
+`data/live/factor13_okx_demo/equity_history.csv`. To restart the PnL baseline, stop the
+dashboard and delete those two files. History is written while the page is being polled;
+the page itself only reads.
+
 ## 回测 / 复现命令
 
 当前默认结果目录是 `results/factor13_default_20261220/`（`results/` 和 `data/` 均不提交）。
