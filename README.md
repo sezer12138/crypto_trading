@@ -79,6 +79,154 @@ cluster。当前回测使用 **2023-01-01 → 2026-12-19** 的 8 折 expanding w
 - 更早的 10 因子线性回归组合仍可通过 `config/factor_portfolio_legacy_10.yaml`
   作 legacy baseline；旧 11 因子版本可通过下面的 `--no-alt-alpha` 重跑。
 
+## 模拟盘 Phase 1：shadow runner（已实现）
+
+当前分支新增了 `src/factor_live/shadow.py` 和 `scripts/run_factor_shadow.py`，先跑
+**allocation-level shadow lane**：不向交易所报单，只复现并持久化默认 13 因子组合的
+逐日 sleeve 目标权重、vol scale 和 shadow ledger，供后续逐标的展开和 USD-M testnet 使用。
+
+```bash
+# 验证最后一折（2026-07-01 → 2026-12-19）与回测完全一致
+python scripts/run_factor_shadow.py --check
+
+# 初始化/推进 shadow。无新交易日时是 no-op；有新数据时按日推进
+python scripts/run_factor_shadow.py --once
+
+# 查看保存的状态与下一次目标
+python scripts/run_factor_shadow.py --status
+```
+
+验证结果（172 个交易日）：
+
+| 检查项 | 最大绝对误差 |
+|---|---:|
+| 最后 fold base weights vs config | 8.36e-11 |
+| 重算 vol scale vs 回测 | 1.44e-14 |
+| 逐日 target weights vs 回测有效权重 | 1.25e-10 |
+| 重放日收益 vs vol-targeted net return | 1.27e-16 |
+
+Shadow 状态和产物默认写入 `data/live/factor13_shadow/`（已 gitignore）：
+
+- `state.json` — 当前 equity、pending target、上一次 mark date、base-return 尾部窗口；
+- `decisions/decision_YYYY-MM-DD.json` — 当日收盘生成的下一交易日 sleeve 权重、
+  base weights、vol scale 与 target gross；
+- `ledger.csv` — shadow 逐日 gross/net return 与 equity；
+- `journal.jsonl` — 状态推进日志；
+- `validation_last_fold.json` — 上述逐项误差。
+
+截至 2026-12-19 的首次状态：`vol_scale = 1.5`，下一目标日 `2026-12-20`，
+target gross `1.5`，shadow 起始资金 10,000。`--check` / `--once` 会校验当前 fold
+仍然是 2026-07-01 开始的这一折；到 fold 边界会 fail closed（`needs_refit=true`），
+不会静默沿用旧权重。先用新数据重跑 `scripts/optimize_factor_portfolio.py` 更新
+base weights，再执行 `--once` 即可把状态滚动到新 fold；equity 和 base-return 历史保留。
+
+**Phase 1 边界**：目前只是 sleeve-level allocation shadow，不产生逐标的订单；
+`factor_zoo` / Turtle / Momentum / P / VWAP event 的内部权重的逐标的展开、最小下单
+金额、funding 和 Binance USD-M testnet 执行层是下一步。旧的 carry-anchored event
+testnet runner 已删除；`src/hf/live/` 只保留可复用的 Binance USD-M futures client、
+kline store 和 VWAP event selection helpers。
+
+## 模拟盘 Phase 2：逐标的权重 + USD-M testnet 下单计划（已实现，未实盘）
+
+`src/factor_live/targets.py` 把 sleeve 级 effective weight 展开为逐标的：
+
+```text
+effective_sleeve_weight = base_weight × vol_scale
+symbol_target_weight = Σ effective_sleeve_weight × 该 sleeve 的内部 symbol 权重
+```
+
+- 8 个 factor-zoo sleeve：直接读取 `factor_zoo_*_weights.csv` 的 decision-date 行；
+- Turtle：S1/S2 两个系统 target weights 的 50/50 平均；
+- P top-30：point-in-time 权重按 `apply_holding_period(..., 3)` 展开；
+- Momentum：按同一套 1h `BacktestEngine` 重跑到 decision close，再用一个
+  flat synthetic bar 让 next-open pending order 成交，读取 BTC/ETH/SOL 的 post-fill
+  long weight；因子是日收益等权平均，所以每个币再乘 `1/N`；
+- VWAP event：从 event config 的当前 walk-forward fold 取 top-8 配置，
+  用 `build_event_weights` 重建小时级 symbol weights，再平均。
+
+当前（decision 2026-12-19 / target 2026-12-20）完整 13-sleeve 展开后：
+
+- USD-M futures：**23 个 symbol，净额化后 gross 0.908**
+- Spot carry 腿：BTC/ETH，**spot gross 0.692**
+- momentum、event 当天为空仓，内部权重为 0
+- spot 腿按 **futures account equity** 作为 sizing equity；Spot Testnet 的 free USDT
+  必须至少覆盖需要买入的 spot notional（当前约 0.692 × futures equity），不够时拒绝执行
+- 两个账户分别用 `BINANCE_SPOT_API_KEY/SECRET` 与 `BINANCE_FUTURES_API_KEY/SECRET`；
+  `.env` 会被脚本自动加载（`load_dotenv(..., override=False)`）
+- `--no-spot-carry` 可退回仅 USD-M 的 12-sleeve 模式，便于小账户调试
+- **不做静默重归一化**：未执行的权重保留为现金
+
+```bash
+# 生成 symbol target（会重建 momentum/event，当前约 13 秒）
+python scripts/run_factor_targets.py --json
+
+# 把 4 个 testnet key 按 .env.example 填入项目根目录的 .env（gitignored）
+# 脚本会自动读取 .env；无需手动 export
+python scripts/run_factor_testnet.py --check
+
+# 只想先跑 USD-M、不做 spot carry：
+python scripts/run_factor_testnet.py --check --no-spot-carry
+
+# 只计划不报单；确认后加 --execute 才会向 USD-M testnet 提交
+python scripts/run_factor_testnet.py --once
+python scripts/run_factor_testnet.py --once --execute
+```
+
+`src/factor_live/orders.py` 的 planner 会：
+
+- 先对所有 sleeve 的目标权重做 **symbol 级净额化**，每个 symbol 最多一笔 delta 单；
+- 用 `exchangeInfo` 的 `stepSize` / `minNotional` / `minQty` 过滤；
+- 目标名义金额低于最小下单金额时 **skip 并保留现金**，不把权重偷偷转移到别的币；
+- 可选 `max_gross_leverage` 对所有权重同比例缩放；
+- `--check` 不提交订单，`--once --execute` 才提交；只允许 Binance USD-M **testnet**，
+  强制 one-way mode；有 open order 时拒绝执行；spot 侧会检查 open order 与 free USDT；
+- funding 已由 testnet 账户的 `totalMarginBalance` 自然计入 equity，不重复扣；
+  `--check` 会额外查询最近 24h `FUNDING_FEE` 收入作为审计信息。
+
+以 10,000 USDT 的模拟 equity 和当前公开 testnet filters 计算：会生成 22 笔订单，
+仅 `FILUSDT`（目标约 4.62 USDT）低于 5 USDT minNotional 被跳过。No keys 的
+虚拟账户连接尚未实际提交过订单；真实 API 交互只实现了 check/dry-run/execute 的
+代码路径。**`.env.example` 中的 key 名称与脚本一致，填入 `.env` 后会自动读取。
+目前 event 的 symbol 权重快照取 decision close (23:00 UTC)，完整
+24h 内的小时级 event tick 还需在下一阶段接到循环调度；不要把它误认为已完成的
+全天候 event runner。**
+
+### Live dashboard
+
+Read-only local monitoring dashboard:
+
+```bash
+python scripts/run_factor_dashboard.py --port 8765 --refresh 10
+# open http://127.0.0.1:8765/
+```
+
+The dashboard polls ``/api/snapshot`` (cached for the refresh interval), combines live
+USD-M account positions/margin with the spot balances, target weights, shadow state,
+scheduler status, recent orders and scheduler log. It never submits orders or exposes
+API keys. The current dashboard process is recorded in
+``data/live/factor13_shadow/dashboard.pid``; logs go to
+``logs/factor13_dashboard.out``.
+
+### Live scheduler
+
+`scripts/run_factor_live_scheduler.py` is the persistent testnet scheduler:
+
+- every hour after the UTC hour close: `refresh_factor_live_data.py --event-only
+  --skip-funding` -> rebuild the hour-specific event target -> `run_factor_testnet.py
+  --once --execute` (delta only);
+- every day at 00:05 UTC: refresh all data/funding -> rebuild factor sleeves -> rebuild
+  P/event artifacts -> rerun the optimizer -> sync `final_fold_weights` to the default
+  config when a new fold appears -> advance shadow -> rebuild targets -> execute the
+  daily delta;
+- uses a file lock (`data/live/factor13_shadow/scheduler.lock`) and logs to
+  `logs/factor13_scheduler.log`.
+
+The scheduler was launched in the background with its state in
+`data/live/factor13_shadow/scheduler_state.json`.  The initial `--once --execute`
+rebalance was also submitted to testnet (21 USD-M orders + 2 spot orders), after the
+read-only check confirmed the spot plan contained only BTC/ETH.  The 2 USD-M targets
+below minNotional (FIL/LTC) were skipped and left as cash.
+
 ## 回测 / 复现命令
 
 当前默认结果目录是 `results/factor13_default_20261220/`（`results/` 和 `data/` 均不提交）。
@@ -104,7 +252,7 @@ python scripts/optimize_factor_portfolio.py --results-dir results/factor13_defau
 
 # 4) 测试
 pytest tests/test_factor_optimizer.py tests/test_factor_portfolio.py \
-  tests/test_hf_event_carry.py tests/test_factor_zoo.py -q
+  tests/test_hf_event_carry.py tests/test_factor_zoo.py tests/test_factor_live_shadow.py -q
 ```
 
 输出（`results/factor13_default_20261220/`）：
@@ -182,5 +330,5 @@ pytest tests/ -q
 pytest tests/ -q
 ```
 
-最近一次运行：550 passed，1 个与多因子策略无关的既有 `hf_live` 测试失败。
+最近一次运行：532 passed，全部通过。
 所有结果为历史回测，不构成实盘建议；研究过程存在多重检验和样本内选择偏差。

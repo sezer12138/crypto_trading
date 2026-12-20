@@ -176,6 +176,23 @@ class BinanceClient(ExchangeClient):
             for item in payload.get("balances", [])
         }
 
+    def get_all_ticker_prices(self) -> Dict[str, float]:
+        """Return all public spot USDT-pair prices keyed by symbol."""
+        payload = self._public_get("/api/v3/ticker/price", {})
+        result: Dict[str, float] = {}
+        if isinstance(payload, list):
+            for row in payload:
+                if not isinstance(row, dict):
+                    continue
+                symbol = str(row.get("symbol") or "")
+                try:
+                    price = float(row.get("price", 0.0))
+                except (TypeError, ValueError):
+                    continue
+                if symbol and price > 0:
+                    result[symbol] = price
+        return result
+
     def get_ticker_price(self, symbol: str) -> float:
         """Return the latest public spot price for a symbol."""
         payload = self._public_get("/api/v3/ticker/price", {"symbol": symbol.upper()})

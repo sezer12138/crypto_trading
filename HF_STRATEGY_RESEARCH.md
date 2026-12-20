@@ -353,12 +353,11 @@ Artifacts:
 
 ## 8. Suggested next steps
 
-0. **Testnet execution layer**: the combined strategy is now wired to Binance Spot
-   Testnet + USDⓈ-M Futures Testnet (`scripts/run_hf_testnet.py`; see
-   `HF_TESTNET_RUNBOOK.md`). The runner recomputes the top-8 on testnet klines, executes
-   carry + event netting, and includes margin/drawdown/kill-switch controls. It is
-   testnet plumbing, not live-ready; the backtest numbers above remain the research
-   reference, not a testnet PnL expectation.
+0. **Execution status (updated 2026-12-20)**: the old carry-anchored event testnet
+   runner has been retired as the project moved to the 13-factor default. The reusable
+   Binance USD-M futures client, kline store and VWAP-dip event selection helpers remain
+   under `src/hf/live/` for the multi-factor shadow/testnet work. The backtest numbers
+   above remain the research reference, not a testnet PnL expectation.
 1. **Paper/testnet the event sleeve first** (30% allocation): 1h polling, entry at bar
    close, 4/12/24h holds, BTC EMA regime filter, top-8 configs; monitor live slippage
    and event fill quality versus the 7 bps assumption.

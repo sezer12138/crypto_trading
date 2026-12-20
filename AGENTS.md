@@ -148,16 +148,10 @@ cp config/live.example.yaml config/live.yaml
 python scripts/run_live_momentum.py --config config/live.yaml --once
 python scripts/run_live_momentum.py --config config/live.yaml --mode testnet
 
-# HF combined strategy on Binance testnet (spot + USDⓈ-M futures; needs two testnet keys)
-cp config/hf_testnet.example.yaml config/hf_testnet.yaml
-# export BINANCE_SPOT_API_KEY/SECRET and BINANCE_FUTURES_API_KEY/SECRET first
-python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --check
-python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --once
-python scripts/run_hf_testnet.py --config config/hf_testnet.yaml
-python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --account
-python scripts/run_hf_testnet.py --config config/hf_testnet.yaml --flatten-testnet --reset-state
-# Read-only local web dashboard (can run alongside the bot; no orders, no state lock)
-python scripts/run_hf_dashboard.py --config config/hf_testnet.yaml --port 8765
+# Phase-1 13-factor allocation shadow (no exchange orders; writes to data/live/factor13_shadow/)
+python scripts/run_factor_shadow.py --check
+python scripts/run_factor_shadow.py --once
+python scripts/run_factor_shadow.py --status
 
 # Real-time data
 python src/main.py                     # REST polling
@@ -507,42 +501,31 @@ Four entry points:
   variables only.
 - Design and rollout plan: `LIVE_TRADING_DESIGN.md`.
 
-### HF Testnet Execution Layer (`src/hf/live/`)
+### Factor Shadow Runner (`src/factor_live/`, `scripts/run_factor_shadow.py`, 2026-12-20)
 
-- Separate from the spot Momentum runner. It executes the carry-anchored event strategy on
-  **Binance Spot Testnet + Binance USDⓈ-M Futures Testnet** (two separate accounts and API keys).
-  `scripts/run_hf_testnet.py` is the entry point; `HF_TESTNET_RUNBOOK.md` is the operator guide.
-- `config.py` — `HFLiveConfig` / `HFRiskConfig`; `config/hf_testnet.example.yaml` is the template
-  (copy to gitignored `config/hf_testnet.yaml`). Defaults: 70/30, carry gross 1.6667, top-8
-  event configs, BTC 100d EMA filter, 5x leverage, 20% margin fraction, 75% max margin usage,
-  `spot_equity_cap` (caps managed spot equity; rest stays idle; ≈3.25× futures for full 70/30).
-- `binance_futures.py` — USDⓈ-M REST adapter: paginated klines, exchange filters, mark/funding,
-  v3/v2 account with positionRisk fallback, market orders (one-way, reduce-only), order lookup,
-  position mode, leverage.
-- `data_store.py` — incremental on-disk 1h testnet kline cache (730d initial, default 20 symbols).
-- `selection.py` — causal validation-only top-K selection (last 6m validation, 48-config grid,
-  7 bps/side cost, no funding) and the live VWAP-dip entry/hold/weight state machine.
-- `engine.py` — combined account snapshot, equity-based carry/event sizing, monthly carry
-  rebalance, hourly event entries with held base quantities, missed-bar replay, net futures
-  reconciliation (carry short + event long in one one-way position), spot/futures market orders
-  with deterministic client order IDs, fail-closed order lookup, margin / daily-loss /
-  drawdown / kill-switch checks, fixed idle USDT + floating managed spot equity (spot hedge PnL
-  flows into strategy equity), legacy spot-allocation migration, flatten-with-verification and
-  halt retry.
-- `state.py` — durable state (selection, event entries/quantities, carry quantities, spot
-  allocation `spot_idle_usdt`/`spot_cap_used`/`spot_managed_capital`, risk anchors, halt and
-  `needs_flatten`).
-- `cli.py` — `--check` (read-only plan), `--account`, `--once`, continuous run,
-  `--flatten-testnet`, `--reset-state`, `--refresh-selection`, `--trend-filter` (plumbing
-  override), single-instance lock. Live mode is gated.
-- `dashboard.py` / `dashboard.html` / `scripts/run_hf_dashboard.py` — read-only local web
-  monitor (positions/account/funding/selection/event entries/equity curve/order + fill
-  history, live order-book spread/fee snapshot, glossary). Serves `/api/snapshot`; read-only,
-  no state lock, no keys exposed; defaults to 127.0.0.1:8765. DSH GUI is separate; open the
-  printed URL in a browser.
-- Testnet constraints: Binance only, one-way mode only, cross margin assumed, spot/futures wallet
-  split means sizing can be scaled by available margin/spot USDT; testnet prices/funding differ
-  from production. Not live-ready.
+- **Phase 1, allocation-level only:** validates and records the default 13-factor sleeve-level
+  target weights, vol scale and shadow ledger. It does not compute per-symbol orders and does
+  not call an exchange. The next implementation gate is expanding each sleeve's internal
+  per-symbol weights, then the Binance USD-M testnet execution layer.
+- `shadow.py` validates the last fold against the saved walk-forward artifacts: 172 days
+  (2026-07-01 -> 2026-12-19), base weight max diff 8.36e-11, recomputed scale max diff 1.44e-14,
+  effective target max diff 1.25e-10, replay return max diff 1.27e-16. State starts at
+  `data/live/factor13_shadow/` with equity 10,000 on 2026-12-19, next target 2026-12-20,
+  scale 1.5, target gross 1.5.
+- `scripts/run_factor_shadow.py --check` (validate), `--once` (initialise/advance; no-op with
+  no new day) and `--status`. Decisions, ledger and JSONL journal are written after validation.
+- Fold guard: the current fold starts 2026-07-01 and nominally ends 2027-01-01; the runner
+  fails closed at the boundary instead of continuing with stale base weights. Rerun the default
+  optimizer on new data, then a subsequent `--once` rolls the state to the new fold while keeping
+  equity and the base-return history.
+- **Retired HF testnet runner:** the old 70/30 carry-event `engine.py`, `config.py`,
+  `state.py`, `cli.py`, dashboard, `scripts/run_hf_testnet.py`, dashboard script, config example
+  and runbook were removed. `src/hf/live/` now only contains reusable infrastructure:
+  `binance_futures.py` (USD-M REST adapter), `data_store.py` (1h kline cache) and
+  `selection.py` (VWAP-dip event selection state machine). These are the intended base for the
+  Phase-2 13-factor executors.
+- Tests: `tests/test_factor_live_shadow.py` plus retained
+  `tests/test_hf_live_futures.py` / `tests/test_hf_live_selection.py`.
 
 ### Visualization Layer (`src/visualization/`)
 
@@ -658,13 +641,15 @@ Four entry points:
   It has no WebSocket execution, exchange-side bracket orders, or portfolio layer.
 - `src/perp/` is a long-only research backtester. It does not model margin, liquidation,
   borrow, or exchange order execution; there is no perp live execution path yet.
-- `src/hf/` research is paired with a Binance **testnet** execution layer in `src/hf/live/`
-  (spot + USDⓈ-M futures); there is no production execution path or live performance evidence.
-  Testnet selection uses testnet klines, sizing is scaled by the separate spot/futures wallet
-  balances, carry/event are netted in one one-way futures account, and testnet fills/funding are
-  not production. The event sleeve is a long-only crash-rebound strategy with time-concentrated
-  PnL; carry margin/liquidation and basis tails are not fully modelled. See
-  `HF_TESTNET_RUNBOOK.md` and `HF_STRATEGY_RESEARCH.md` before considering deployment.
+- Phase 2 adds per-symbol expansion (`src/factor_live/targets.py`) and pure order planning
+  (`src/factor_live/orders.py`) plus `scripts/run_factor_targets.py` and
+  `scripts/run_factor_testnet.py`. The full 13-sleeve path now includes the spot carry legs
+  (spot and USD-M testnet use separate key pairs; `.env` is auto-loaded); `--no-spot-carry`
+  gives the USD-M-only alternative. It nets all sleeves before ordering, applies exchange
+  lot/minNotional filters, and is read-only unless `--once --execute` is passed. No testnet API
+  keys were configured in the session, so the real submit path has not been exercised; tests
+  cover the planner. The event target snapshot is currently taken at the decision close
+  (23:00 UTC); a full hourly event-tick loop still needs to be added.
 
 ## Network Configuration (restricted regions)
 
@@ -689,3 +674,29 @@ export CRYPTO_DISABLE_SSL=1                    # Not for production
 ```
 
 The fetcher auto-detects an unreachable proxy and falls back to direct connection.
+
+
+### Factor live scheduler (2026-12-20)
+
+- `scripts/refresh_factor_live_data.py` incrementally refreshes 1h klines and funding
+  caches (closed bars only); `--event-only --skip-funding` updates the 20 event perps.
+- `scripts/run_factor_live_scheduler.py` runs hourly event ticks at :02 UTC and a full
+  daily rebuild/optimizer/shadow/target/execute cycle at 00:05 UTC. It holds a file lock
+  and stores its last processed dates in
+  `data/live/factor13_shadow/scheduler_state.json`; log:
+  `logs/factor13_scheduler.log`.
+- `scripts/refresh_p_top30_factor.py` is the tracked copy of the P top-30 rebuild pipeline;
+  the scheduler uses it before rebuilding factor P equity.
+- `scripts/run_factor_testnet.py` auto-loads `.env` (spot and futures testnet key pairs),
+  nets symbol targets, respects exchange lot/minNotional filters, and only submits with
+  `--once --execute`.
+
+
+### Factor live dashboard (2026-12-20)
+
+- `src/factor_live/dashboard.py` builds the read-only snapshot from account clients and
+  local shadow/order/scheduler files; `scripts/run_factor_dashboard.py` serves the HTML
+  and cached `/api/snapshot` JSON at `http://127.0.0.1:8765/` by default.
+- It shows USD-M positions vs targets, spot carry holdings, margin/equity, funding,
+  recent orders, scheduler health and log tail. PID:
+  `data/live/factor13_shadow/dashboard.pid`.

@@ -899,6 +899,25 @@ class BinanceFuturesClient(ExchangeClient):
         payload = self._signed_request("GET", "/fapi/v1/userTrades", params)
         return list(payload) if isinstance(payload, list) else []
 
+    def get_income(
+        self,
+        *,
+        income_type: Optional[str] = None,
+        start_ms: Optional[int] = None,
+        end_ms: Optional[int] = None,
+        limit: int = 1000,
+    ) -> List[Dict[str, Any]]:
+        """Return futures account income rows, e.g. realized FUNDING_FEE payments."""
+        params: Dict[str, Any] = {"limit": max(1, min(int(limit), 1000))}
+        if income_type:
+            params["incomeType"] = str(income_type)
+        if start_ms is not None:
+            params["startTime"] = int(start_ms)
+        if end_ms is not None:
+            params["endTime"] = int(end_ms)
+        payload = self._signed_request("GET", "/fapi/v1/income", params)
+        return list(payload) if isinstance(payload, list) else []
+
     def get_position_mode(self) -> str:
         """Return ``"one_way"``, ``"hedge"``, or ``"unknown"``.
 
