@@ -303,6 +303,29 @@ current totalEq if there is no plan) and appends every snapshot to
 dashboard and delete those two files. History is written while the page is being polled;
 the page itself only reads.
 
+### OKX demo scheduler（常驻）
+
+`--once` is a single cycle and exits. For continuous operation use the dedicated OKX
+scheduler, which polls the shared `symbol_targets/target_<date>.csv` every 30 seconds and
+runs `run_factor_okx_demo.py --once --execute` whenever that target is rewritten (its
+content hash or modification time changes: hourly event updates and the daily rebuild).
+It does not import Binance exchange
+clients and submits only OKX demo orders. The shared daily/hourly target refresh itself
+is still produced by the existing factor pipeline / scheduler; this process only follows
+it.
+
+```bash
+python scripts/run_factor_okx_demo_scheduler.py
+# flags: --interval 30 --retry 300 --executor-timeout 1800
+#        --state-dir ... --shadow-dir ... --once   (check once for cron/tests)
+```
+
+It keeps a file lock (one instance only) and state at
+`data/live/factor13_okx_demo/scheduler_state.json`, and logs to
+`logs/factor13_okx_demo_scheduler.log` and `logs/factor13_okx_demo_executor.log`.
+A failed executor run is retried after `--retry` seconds without advancing the processed
+target signature. Do not start it together with a manual `--once --execute` run.
+
 ## 回测 / 复现命令
 
 当前默认结果目录是 `results/factor13_default_20261220/`（`results/` 和 `data/` 均不提交）。
