@@ -4,7 +4,8 @@
 Implements the robustness programme:
 
 1. cluster risk budgets (carry, trend incl. Momentum, reversal/flow, low-beta);
-2. Ledoit-Wolf shrinkage + within-cluster ERC + capped cluster max Sharpe;
+2. Ledoit-Wolf shrinkage + within-cluster ERC + capped cluster max Sharpe
+   with a 45% trend-cluster risk-contribution cap (default; --no-risk-cap opts out);
 3. circular block-bootstrap averaging of weights;
 4. causal 10% volatility target and walk-forward evaluation.
 
@@ -27,6 +28,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from hf.portfolio import series_metrics  # noqa: E402
 from perp_backtest.factor_optimizer import (  # noqa: E402
     CLUSTER_CAPS,
+    CLUSTER_RISK_CAPS,
     FACTOR_CLUSTERS,
     apply_causal_volatility_target,
     build_walk_forward_weights,
@@ -59,6 +61,17 @@ def main() -> int:
     parser.add_argument("--vol-lookback", type=int, default=60)
     parser.add_argument("--cost-bps", type=float, default=5.0)
     parser.add_argument("--n-trials", type=int, default=100)
+    parser.add_argument(
+        "--trend-risk-cap",
+        type=float,
+        default=CLUSTER_RISK_CAPS["trend"],
+        help="Maximum trend-cluster share of portfolio variance (default: 0.45).",
+    )
+    parser.add_argument(
+        "--no-risk-cap",
+        action="store_true",
+        help="Disable the risk-contribution caps (pre-2026-12-20 optimizer).",
+    )
     parser.add_argument("--no-bootstrap", action="store_true")
     args = parser.parse_args()
     results_dir = Path(args.results_dir)
@@ -71,7 +84,11 @@ def main() -> int:
         step_months=args.step_months,
         window_years=args.window_years,
     )
-    print(f"Walk-forward folds: {len(folds)}; bootstrap={not args.no_bootstrap}")
+    risk_caps = {} if args.no_risk_cap else {"trend": args.trend_risk_cap}
+    print(
+        f"Walk-forward folds: {len(folds)}; bootstrap={not args.no_bootstrap}; "
+        f"cluster_risk_caps={risk_caps}"
+    )
 
     wf = build_walk_forward_weights(
         returns,
@@ -80,6 +97,7 @@ def main() -> int:
         n_boot=args.n_boot,
         block_length=args.block_length,
         seed=args.seed,
+        risk_caps=risk_caps,
     )
     # The target weights exist only on test dates; trim the leading NaN rows.
     active = wf.dropna(how="all")
@@ -94,17 +112,28 @@ def main() -> int:
         cost_bps=args.cost_bps,
     )
     cpcv = cpcv_cluster_validation(
-        returns, n_blocks=6, n_test_blocks=2, purged_days=5, cost_bps=args.cost_bps
+        returns,
+        n_blocks=6,
+        n_test_blocks=2,
+        purged_days=5,
+        cost_bps=args.cost_bps,
+        risk_caps=risk_caps,
     )
     dsr = deflated_sharpe_ratio(vt_net, n_trials=args.n_trials)
 
     summary = {
         "method": {
+            "name": (
+                "walk_forward_cluster_vol_target"
+                if not risk_caps
+                else "walk_forward_cluster_risk_cap_vol_target"
+            ),
             "clusters": {name: list(names) for name, names in FACTOR_CLUSTERS.items()},
             "cluster_caps": CLUSTER_CAPS,
+            "cluster_risk_caps": risk_caps,
             "covariance": "Ledoit-Wolf linear shrinkage toward scaled identity",
             "within_cluster": "ERC on shrunk covariance",
-            "between_cluster": "max Sharpe with cluster caps",
+            "between_cluster": "max Sharpe with cluster weight and risk-contribution caps",
             "bootstrap": (
                 None
                 if args.no_bootstrap

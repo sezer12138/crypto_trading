@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Build the standalone report for the optimized eleven-factor portfolio.
+"""Build the historical English report for the pre-risk-cap 11-factor portfolio.
 
 The script reads the walk-forward artifacts written by
 ``scripts/optimize_factor_portfolio.py`` and produces a self-contained HTML
 report, a Markdown companion, and a JSON summary.  It also shows the published
 reference numbers from ``FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md`` next to the
-fresh rerun.  After the 2026-12-19 archive data refresh, the two match.
+fresh rerun.  After the 2026-12-19 archive data refresh, the two matched.
+
+This builder documents the 2026-12-18 weight-only default.  The current
+default (promoted 2026-12-20) adds the trend 45% risk-contribution cap; build
+its report with ``build_factor_portfolio_optimized_11_report_zh.py``.
 """
 
 from __future__ import annotations
@@ -652,7 +656,7 @@ def main() -> int:
 <h1>Optimized 11-Factor Portfolio</h1>
 <div class="sub">
   Branch <code>{html.escape(branch)}</code> · commit <code>{html.escape(commit)}</code> ·
-  default method <code>walk_forward_cluster_vol_target</code> ·
+  pre-promotion method <code>walk_forward_cluster_vol_target</code> ·
   sample as of {end_str} · generated {generated}
 </div>
 <div class="callout info">
@@ -1060,7 +1064,7 @@ python scripts/build_factor_portfolio_optimized_11_report.py --results-dir {resu
 Generated: {generated} · branch `{branch}` · commit `{commit}`
 
 Window: **{start_str} → {end_str}** ({days:,} daily observations).
-The strategy is the current default `walk_forward_cluster_vol_target`:
+This report archives the pre-2026-12-20 default `walk_forward_cluster_vol_target`:
 eleven daily sleeve returns, four risk clusters, an expanding six-month walk-forward,
 100 bootstrap draws, and a causal 10% volatility target.
 Portfolio returns are after a 5 bps daily allocation-turnover charge; sleeve returns are

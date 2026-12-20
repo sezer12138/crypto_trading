@@ -2,7 +2,8 @@
 
 The design follows four layers:
 
-1. cluster risk budgets: carry, trend (including Momentum), reversal/flow, low-beta;
+1. cluster risk budgets: carry, trend (including Momentum), reversal/flow, low-beta,
+   plus an upper cap on the trend cluster's contribution to portfolio variance;
 2. Ledoit-Wolf covariance shrinkage, within-cluster ERC, and capped max Sharpe;
 3. circular block-bootstrap averaging of the fitted weights;
 4. causal walk-forward weights and optional portfolio volatility targeting.
@@ -19,6 +20,7 @@ import math
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 
 from hf.portfolio import series_metrics
 
@@ -41,6 +43,9 @@ CLUSTER_ORDER = tuple(FACTOR_CLUSTERS)
 # Maximum cluster weights.  Carry is intentionally capped at 50%; the other
 # caps prevent a single cluster from taking over the remaining budget.
 CLUSTER_CAPS = {"carry": 0.50, "trend": 0.50, "reversal_flow": 0.25, "low_beta": 0.10}
+# The promoted default also caps each cluster's share of portfolio variance.
+# At the 2026-12-20 promotion this is the "trend risk cap 45%" candidate.
+CLUSTER_RISK_CAPS = {"trend": 0.45}
 
 
 def ledoit_wolf_covariance(returns: pd.DataFrame) -> tuple[np.ndarray, float]:
@@ -119,6 +124,130 @@ def project_capped_simplex(values: np.ndarray, caps: np.ndarray, lower: float = 
     return np.clip(values - (lo + hi) / 2.0, lower, caps)
 
 
+def risk_contribution_shares(weights: np.ndarray, covariance: np.ndarray) -> np.ndarray:
+    """Return each component's share of total variance (may be negative)."""
+    w = np.asarray(weights, dtype=float)
+    cov = np.asarray(covariance, dtype=float)
+    variance = float(w @ cov @ w)
+    if not np.isfinite(variance) or variance <= 0.0:
+        raise ValueError("portfolio variance must be positive")
+    return w * (cov @ w) / variance
+
+
+def _risk_contribution_and_gradient(
+    weights: np.ndarray, covariance: np.ndarray, index: int
+) -> tuple[float, np.ndarray]:
+    """One cluster's risk share and its gradient with respect to weights."""
+    w = weights
+    cov = covariance
+    cw = cov @ w
+    variance = float(w @ cw)
+    share = float(w[index] * cw[index] / variance)
+    gradient = (
+        np.eye(len(w))[index] * cw[index] + w[index] * cov[:, index]
+    ) / variance - share * 2.0 * cw / variance
+    return share, gradient
+
+
+def _risk_cap_starts(
+    baseline: np.ndarray,
+    caps: np.ndarray,
+    cap_indices: list[int],
+) -> list[np.ndarray]:
+    """Deterministic starting points for the constrained solver."""
+    starts = [baseline, project_capped_simplex(np.full(len(baseline), 1.0 / len(baseline)), caps)]
+    for index in cap_indices:
+        start = np.zeros(len(baseline), dtype=float)
+        other = [j for j in range(len(baseline)) if j != index]
+        start[other] = caps[other]
+        remaining = 1.0 - start[other].sum()
+        if 0.0 <= remaining <= caps[index]:
+            start[index] = remaining
+            starts.append(start)
+    return starts
+
+
+def capped_max_sharpe_with_risk_caps(
+    mean: np.ndarray,
+    covariance: np.ndarray,
+    caps: np.ndarray,
+    risk_caps: np.ndarray | list[float] | None = None,
+    *,
+    max_iter: int = 1000,
+) -> np.ndarray:
+    """Max Sharpe subject to weight caps and upper bounds on risk shares.
+
+    ``risk_caps`` has one entry per cluster.  ``np.inf`` means no cap.  The
+    solver starts at the ordinary capped max-Sharpe weight and only invokes
+    SLSQP when at least one risk cap is violated.
+    """
+    mean = np.asarray(mean, dtype=float)
+    covariance = np.asarray(covariance, dtype=float)
+    caps = np.asarray(caps, dtype=float)
+    baseline = capped_max_sharpe(mean, covariance, caps)
+    if risk_caps is None:
+        return baseline
+
+    risk_caps_array = np.asarray(risk_caps, dtype=float)
+    if risk_caps_array.shape != (len(mean),):
+        raise ValueError("risk_caps must have one entry per cluster")
+    shares = risk_contribution_shares(baseline, covariance)
+    if np.all(shares <= risk_caps_array + 1e-9):
+        return baseline
+
+    p = len(mean)
+    indices = [i for i, cap in enumerate(risk_caps_array) if np.isfinite(cap)]
+
+    def negative_sharpe(weights: np.ndarray) -> float:
+        vol = math.sqrt(float(weights @ covariance @ weights))
+        return -float(weights @ mean) / vol
+
+    def negative_sharpe_jac(weights: np.ndarray) -> np.ndarray:
+        vol = math.sqrt(float(weights @ covariance @ weights))
+        cw = covariance @ weights
+        return -(mean / vol - float(weights @ mean) * cw / vol**3)
+
+    constraints: list[dict] = [
+        {"type": "eq", "fun": lambda w: float(w.sum() - 1.0), "jac": lambda w: np.ones(p)}
+    ]
+    for index in indices:
+        cap = float(risk_caps_array[index])
+
+        def cap_fun(weights: np.ndarray, index: int = index, cap: float = cap) -> float:
+            share, _ = _risk_contribution_and_gradient(weights, covariance, index)
+            return cap - share
+
+        def cap_jac(weights: np.ndarray, index: int = index) -> np.ndarray:
+            _, gradient = _risk_contribution_and_gradient(weights, covariance, index)
+            return -gradient
+
+        constraints.append({"type": "ineq", "fun": cap_fun, "jac": cap_jac})
+
+    feasible: list[tuple[float, np.ndarray]] = []
+    for start in _risk_cap_starts(baseline, caps, indices):
+        result = minimize(
+            negative_sharpe,
+            start,
+            jac=negative_sharpe_jac,
+            method="SLSQP",
+            bounds=[(0.0, float(cap)) for cap in caps],
+            constraints=constraints,
+            options={"ftol": 1e-12, "maxiter": max_iter},
+        )
+        if not result.success:
+            continue
+        weights = np.clip(result.x, 0.0, caps)
+        weights = weights / weights.sum()
+        achieved = risk_contribution_shares(weights, covariance)
+        if np.all(achieved <= risk_caps_array + 1e-6):
+            feasible.append((negative_sharpe(weights), weights))
+
+    if not feasible:
+        raise RuntimeError("risk-capped max-Sharpe solver did not find a feasible solution")
+    feasible.sort(key=lambda item: item[0])
+    return feasible[0][1]
+
+
 def capped_max_sharpe(
     mean: np.ndarray,
     covariance: np.ndarray,
@@ -159,8 +288,13 @@ def cluster_max_sharpe_weights(
     *,
     clusters: dict[str, tuple[str, ...]] | None = None,
     caps: dict[str, float] | None = None,
+    risk_caps: dict[str, float] | None = CLUSTER_RISK_CAPS,
 ) -> pd.Series:
-    """Within-cluster ERC then capped cluster max-Sharpe, using shrunk covariances."""
+    """Within-cluster ERC then capped cluster max-Sharpe, using shrunk covariances.
+
+    The default also caps each cluster's risk-contribution share (trend 45%).
+    Pass ``risk_caps={}`` to recover the pre-promotion weight-only optimizer.
+    """
     clusters = FACTOR_CLUSTERS if clusters is None else clusters
     caps = CLUSTER_CAPS if caps is None else caps
     order = tuple(clusters)
@@ -183,7 +317,11 @@ def cluster_max_sharpe_weights(
     covariance, _ = ledoit_wolf_covariance(pd.DataFrame(cluster_panel))
     mean = cluster_panel.mean(axis=0)
     cap_array = np.array([caps[name] for name in order], dtype=float)
-    cluster_weights = capped_max_sharpe(mean, covariance, cap_array)
+    if risk_caps:
+        risk_array = np.array([risk_caps.get(name, np.inf) for name in order], dtype=float)
+        cluster_weights = capped_max_sharpe_with_risk_caps(mean, covariance, cap_array, risk_array)
+    else:
+        cluster_weights = capped_max_sharpe(mean, covariance, cap_array)
     weights = pd.Series(0.0, index=returns.columns)
     for cluster, cluster_weight in zip(order, cluster_weights):
         for name, inner in zip(clusters[cluster], within[cluster]):
@@ -199,6 +337,7 @@ def bootstrap_cluster_weights(
     seed: int = 42,
     clusters: dict[str, tuple[str, ...]] | None = None,
     caps: dict[str, float] | None = None,
+    risk_caps: dict[str, float] | None = CLUSTER_RISK_CAPS,
 ) -> pd.Series:
     """Circular block-bootstrap average of the cluster weights."""
     if n_boot < 1 or block_length < 1:
@@ -210,7 +349,12 @@ def bootstrap_cluster_weights(
     for _ in range(n_boot):
         starts = rng.integers(0, n, size=blocks)
         indices = np.concatenate([(start + np.arange(block_length)) % n for start in starts])[:n]
-        weights = cluster_max_sharpe_weights(returns.iloc[indices], clusters=clusters, caps=caps)
+        weights = cluster_max_sharpe_weights(
+            returns.iloc[indices],
+            clusters=clusters,
+            caps=caps,
+            risk_caps=risk_caps,
+        )
         samples.append(weights)
     return pd.concat(samples, axis=1).mean(axis=1).pipe(lambda s: s / s.sum())
 
@@ -267,6 +411,7 @@ def build_walk_forward_weights(
     seed: int = 42,
     clusters: dict[str, tuple[str, ...]] | None = None,
     caps: dict[str, float] | None = None,
+    risk_caps: dict[str, float] | None = CLUSTER_RISK_CAPS,
 ) -> pd.DataFrame:
     """Fit each fold on its training rows and write the frozen test-period weights."""
     weights = pd.DataFrame(np.nan, index=returns.index, columns=returns.columns)
@@ -280,9 +425,15 @@ def build_walk_forward_weights(
                 seed=seed + fold_number,
                 clusters=clusters,
                 caps=caps,
+                risk_caps=risk_caps,
             )
         else:
-            fitted = cluster_max_sharpe_weights(train, clusters=clusters, caps=caps)
+            fitted = cluster_max_sharpe_weights(
+                train,
+                clusters=clusters,
+                caps=caps,
+                risk_caps=risk_caps,
+            )
         weights.loc[fold.test_start : fold.test_end] = fitted.to_numpy()
     return weights
 
@@ -398,6 +549,7 @@ def cpcv_cluster_validation(
     cost_bps: float = 5.0,
     clusters: dict[str, tuple[str, ...]] | None = None,
     caps: dict[str, float] | None = None,
+    risk_caps: dict[str, float] | None = CLUSTER_RISK_CAPS,
 ) -> dict:
     """Combinatorial purged cross-validation for the cluster allocation.
 
@@ -422,7 +574,12 @@ def cpcv_cluster_validation(
                 if int(block[-1]) + offset < len(returns):
                     train_positions.discard(int(block[-1]) + offset)
         train = returns.iloc[sorted(train_positions)]
-        weights = cluster_max_sharpe_weights(train, clusters=clusters, caps=caps)
+        weights = cluster_max_sharpe_weights(
+            train,
+            clusters=clusters,
+            caps=caps,
+            risk_caps=risk_caps,
+        )
         parts = []
         for block_index in combo:
             block = returns.iloc[positions[block_index]]
@@ -463,18 +620,21 @@ def cpcv_cluster_validation(
 __all__ = [
     "CLUSTER_CAPS",
     "CLUSTER_ORDER",
+    "CLUSTER_RISK_CAPS",
     "FACTOR_CLUSTERS",
     "WalkForwardFold",
     "apply_causal_volatility_target",
     "bootstrap_cluster_weights",
     "build_walk_forward_weights",
     "capped_max_sharpe",
+    "capped_max_sharpe_with_risk_caps",
     "cluster_max_sharpe_weights",
     "cpcv_cluster_validation",
     "deflated_sharpe_ratio",
     "erc_weights",
     "ledoit_wolf_covariance",
     "project_capped_simplex",
+    "risk_contribution_shares",
     "simulate_dynamic_weights",
     "walk_forward_folds",
 ]

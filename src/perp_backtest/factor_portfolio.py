@@ -59,7 +59,7 @@ EXTENDED_FACTOR_PORTFOLIO_NAMES = (*FACTOR_PORTFOLIO_NAMES, MOMENTUM_FACTOR)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PORTFOLIO_CONFIG = PROJECT_ROOT / "config" / "factor_portfolio_default.yaml"
 LEGACY_PORTFOLIO_CONFIG = PROJECT_ROOT / "config" / "factor_portfolio_legacy_10.yaml"
-DEFAULT_PORTFOLIO_METHOD = "walk_forward_cluster_vol_target"
+DEFAULT_PORTFOLIO_METHOD = "walk_forward_cluster_risk_cap_vol_target"
 LEGACY_PORTFOLIO_METHOD = "bounded_recommended"
 
 

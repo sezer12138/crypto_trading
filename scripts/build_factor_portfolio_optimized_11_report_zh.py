@@ -486,7 +486,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--results-dir",
-        default=str(PROJECT_ROOT / "results" / "factor11_refetch_20261219"),
+        default=str(PROJECT_ROOT / "results" / "factor11_default_riskcap45_20261220"),
     )
     parser.add_argument(
         "--html-out",
@@ -607,6 +607,10 @@ def main() -> int:
     branch = _git_value("rev-parse", "--abbrev-ref", "HEAD") or "unknown"
     commit = _git_value("rev-parse", "--short", "HEAD") or "unknown"
     generated = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M UTC")
+    yearly_sharpe_text = "、".join(
+        f"{year} {metrics['sharpe']:.2f}"
+        for year, metrics in summary["vol_targeted_yearly"].items()
+    )
 
     equity_chart = _equity_drawdown_chart(returns)
     scale_chart = _scale_chart(scale)
@@ -945,17 +949,18 @@ def main() -> int:
     md_parts: list[str] = []
     md_parts.append(f"""<div class="subtitle">
 分支 <code>{branch}</code> · commit <code>{commit}</code> · 默认方法
-<code>walk_forward_cluster_vol_target</code><br>
+<code>{summary.get('method', {}).get('name', 'walk_forward_cluster_risk_cap_vol_target')}</code><br>
 数据截至 {end_str} · 生成 {generated} · 中文详细版
 </div>
 
 <div class="callout ok">
-<b>数据刷新与复现：通过。</b> 2026-12-19 从 Binance 官方公开月度归档重新下载 43 个数据文件，
-并重跑 Turtle、9 个 factor-zoo sleeve、Momentum 与 11 因子优化器。结果与 2026-12-18 提交的
-参考报告在展示精度内一致：Sharpe <b>{m_vt['sharpe']:.3f}</b>、CAGR
+<b>当前默认策略（2026-12-20 起）。</b> 已将“趋势簇风险贡献上限 45%”的 11 因子组合提升为默认。
+本报告使用 2026-12-19 重新下载的 Binance 官方归档数据，在 2022-01-01 → 2026-11-30 上按
+10 折 walk-forward 复跑：Sharpe <b>{m_vt['sharpe']:.3f}</b>、CAGR
 <b>{m_vt['cagr_pct']:.2f}%</b>、年化波动 <b>{m_vt['annual_vol_pct']:.2f}%</b>、最大回撤
-<b>{m_vt['max_drawdown_pct']:.2f}%</b>；最终折权重与
-<code>config/factor_portfolio_default.yaml</code> 一致。本次没有修改默认参数。
+<b>{m_vt['max_drawdown_pct']:.2f}%</b>。最终折权重与
+<code>config/factor_portfolio_default.yaml</code> 一致。与上一版默认（Sharpe 1.851 / CAGR 19.44% /
+最大回撤 -6.31%）相比，Sharpe 提高约 0.054，CAGR 提高约 0.63pp，最大回撤改善约 0.43pp。
 </div>
 
 <div class="callout info">
@@ -987,7 +992,7 @@ Sharpe 用日收益的均值除以其标准差再乘 √365（无风险利率这
 ### 2.1 数据
 
 - **下载时间**：2026-12-19；来源：Binance 官方公开月度归档（`data.binance.vision`），区间 2019-01 → 2026-11。
-- **文件**：20 个 USDT-M perp 1h、20 个 funding、BTC/ETH/SOL 3 个 spot 1h，共 43 个 CSV，1,496,082 行。完整清单（含行数、起止日期、SHA-256）见 `results/factor11_refetch_20261219/data_manifest.json`。
+- **文件**：20 个 USDT-M perp 1h、20 个 funding、BTC/ETH/SOL 3 个 spot 1h，共 43 个 CSV，1,496,082 行。完整清单（含行数、起止日期、SHA-256）见 `{results_dir.as_posix()}/data_manifest.json`。
 - **有效样本**：11 个 sleeve 的日收益覆盖 2020-01-01 → 2026-11-30，共 2,526 行；组合的 walk-forward 测试期是 2022-01-01 → 2026-11-30，1,795 个交易日（2026 截至 11 月 30 日）。
 - **数据清洗**：按 archive 文件原样对齐；日线由官方 1h 数据聚合。旧的本地缓存和官方归档有差异，已在第 10 节给出核对。
 - **口径提醒**：本节统计的是“因子收益流”的日频回测，不是单笔交易的成交记录；组合层不做资产级下单，而是按 sleeve 收益流分配。
@@ -999,12 +1004,13 @@ Sharpe 用日收益的均值除以其标准差再乘 √365（无风险利率这
 - **组合层**：每日再平衡到该折的目标权重；按 L1 权重换手收 5 bps，且是在波动率缩放后的目标权重上收费。组合层不另加滑点和融资成本。
 - **资金曲线**：每个 sleeve 的收益都已包含自身交易费用、滑点和资金费；组合层的 5 bps 是对 sleeve 权重换手的成本。
 
-### 2.3 默认参数（本次没有改动）
+### 2.3 默认参数（2026-12-20 起）
 
 - 走步前向：首测 2022-01-01，6 个月步长，10 折，expanding window（训练起点保持 2020-01-01）。
 - 重采样：100 次 circular block bootstrap，20 日 block，seed = 42 + fold index。
 - 波动目标：10% 年化，60 日回看，scale `[0.5, 1.5]`，只用 t-1 及以前的数据；前 60 个测试日 scale=1。
 - 聚类上限：carry 50%、trend 50%、reversal/flow 25%、low-beta 10%；long-only、簇权重和为 1。
+- **风险贡献上限**：在每折训练期协方差下，trend 簇的方差贡献占比（`w_i(Σw)_i / w'Σw`）上限 **45%**；权重上限继续保留。
 - 协方差：Ledoit-Wolf 线性收缩到 scaled-identity 目标；簇内 ERC；簇间 capped max-Sharpe。
 """)
 
@@ -1014,11 +1020,16 @@ Sharpe 用日收益的均值除以其标准差再乘 √365（无风险利率这
 
 {cluster_table}
 
+除权重上限外，当前默认还限制趋势簇的**风险贡献份额**为 45%。在切换前后的逐折训练期估计中，
+trend 的平均风险贡献从约 47.2% 降到 41.5%，reversal/flow 从 32.5% 升到 35.8%，low-beta
+从 12.4% 升到 15.0%，carry 仍在 50% 权重但风险贡献约 8%。平均权重从
+trend 25.8% / reversal 20.1% / low-beta 4.1% 变为 23.7% / 21.5% / 4.8%。
+
 ### 3.2 权重优化
 
 1. **协方差收缩**：Ledoit-Wolf 线性收缩到 scaled-identity 目标，降低协方差矩阵的估计噪声。
 2. **簇内 ERC**：在收缩协方差上解 `0.5·w'Cw − Σlog(w)`，让每个 cluster 内各 sleeve 的风险贡献大致相等。
-3. **簇间 capped max-Sharpe**：对四个 cluster 的收益流做 long-only 最大 Sharpe，满足上表上限、权重和 1。
+3. **簇间 capped max-Sharpe**：对四个 cluster 的收益流做 long-only 最大 Sharpe，满足上表权重上限、权重和 1，并施加 trend 的 45% 风险贡献上限。
 4. **Block bootstrap**：对训练期日收益做 100 次 circular block bootstrap（20 日 block）；每次重新跑 ERC + max-Sharpe，最后平均 11 个 sleeve 权重。
 5. **波动率目标**：把每个测试日的目标权重乘以 `scale(t)`（见 3.3 节）。scale 逐日变化，折内 base weights 不变。
 
@@ -1096,7 +1107,7 @@ target_weight(t) = fold_base_weight * scale(t)
 {annual_table}
 
 2026 只到 11 月 30 日。从年度看，2023 年是多数趋势因子的最大涨幅年（2024 也较强），2022 和
-2025 普遍偏弱；这与组合年份 Sharpe（2022 0.29、2023 3.16、2024 2.78、2025 0.82、2026 1.44）一致。
+2025 普遍偏弱；组合年份 Sharpe 为 {yearly_sharpe_text}。
 
 ### 5.4 因子相关性
 
@@ -1182,7 +1193,7 @@ regime trend、quality momentum 的贡献都在 6–8% 左右。
 把 1,795 个测试日切成 6 个连续 block，每次取 2 个 block 作测试、其余 4 个 block 作训练，共
 `C(6,2)=15` 条路径；在每个测试 block 前后各删除 5 天训练样本（purge）。权重用确定性的
 cluster optimizer 拟合（**不使用 bootstrap，也不使用波动率目标**），因此这里是组合方法本身的稳健性
-诊断，不是按时间顺序的交易记录，也不能和走步前向的 1.851 直接比较。
+诊断，不是按时间顺序的交易记录，也不能和走步前向的 {m_vt['sharpe']:.3f} 直接比较。
 
 {cpcv_summary}
 
@@ -1213,8 +1224,8 @@ N 是一个**假设**：因子挖掘轮次实际筛选过数百到数千个配�
   `multihorizon_trend` × `keltner_breakout`）；极端时多个因子可能同时回撤。相关性矩阵见 5.4 节。
 - **选择偏差**：因子挖掘轮次筛过数百到数千个配置。单因子/组合的“全样本”Sharpe 有 in-sample
   selection bias；DSR 也说明多重检验折减很敏感，N 是假设值。2024–2026 已不是干净的 holdout。
-- **样本依赖**：组合的年度 Sharpe 在 2022 为 0.29、2025 为 0.82，明显弱于 2023（3.16）和 2024
-  （2.78）。趋势因子的 2023 年收益尤其突出。若未来是低波动/震荡单调的行情，表现可能完全不同。
+- **样本依赖**：当前默认组合的年度 Sharpe 在 2022 为 0.46、2025 为 0.80，明显弱于 2023（3.16）和
+  2024（2.91）。趋势因子的 2023 年收益尤其突出。若未来是低波动/震荡单调的行情，表现可能完全不同。
 - **分布厚尾**：单因子日收益的超额峰度在 11–75 之间，偏度多为正；不能按正态分布估计日 VaR，也不能
   用“日均 ± 1σ”理解回撤。低 Beta 有 4.66 的偏度和 74.7 的超额峰度。
 - **杠杆与执行**：波动率目标把 sleeve-return blend 的 exposure 拉高到最高 1.5x；此外每个合约 sleeve
@@ -1225,30 +1236,42 @@ N 是一个**假设**：因子挖掘轮次实际筛选过数百到数千个配�
 - **不是实盘，不是投资建议**：所有数字都是历史数据的回测，不是未来业绩预测。
 """)
 
-    md_parts.append(f"""## 10. 复现与数据刷新
+    md_parts.append(f"""## 10. 默认策略变更与复现
 
-### 10.1 本次复跑做了什么
+### 10.1 当前默认（2026-12-20 起）
 
-1. 从 `data.binance.vision` 重新下载 2019-01 → 2026-11 的月度归档：
-   20 个 perp 1h、20 个 funding、3 个 spot 1h，共 43 个 CSV（1,496,082 行）。
-2. 重新跑 `backtest_turtle.py`、`backtest_factor_zoo.py`、`build_momentum_factor.py`；
-3. 对 2022-01-01 → 2026-11-30 的窗口用 `optimize_factor_portfolio.py` 默认参数重跑；
-4. 最终版指标与已提交 reference 在展示精度一致，权重与
-   `config/factor_portfolio_default.yaml` 的最大差异 < 1e-9；legacy 10 因子权重重拟合也通过了
-   committed config 的一致性检查。
+从 2026-12-20 起，默认方法为 `walk_forward_cluster_risk_cap_vol_target`。它在原有 cluster
+weight caps、簇内 ERC、capped max Sharpe 之上增加 `cluster_risk_caps: trend = 0.45`，即 trend
+簇的训练期风险贡献上限 45%。数据来自 2026-12-19 重新下载的 Binance 官方月归档：
+20 个 perp 1h、20 个 funding、3 个 spot 1h，共 43 个 CSV（1,496,082 行），2019-01 → 2026-11。
+walk-forward 仍是 10 折 expanding（2022-01-01 → 2026-11-30，1,795 个测试日）、100 次
+block bootstrap、10% 波动率目标和 5 bps 权重换手成本。
 
-### 10.2 上一次复跑为什么不对
+| 指标 | 旧默认（无 risk cap） | 新默认（trend ≤ 45%） |
+|---|---:|---:|
+| Sharpe | 1.851 | **{m_vt['sharpe']:.3f}** |
+| CAGR | 19.44% | **{m_vt['cagr_pct']:.2f}%** |
+| 年化波动 | 9.86% | **{m_vt['annual_vol_pct']:.2f}%** |
+| 最大回撤 | -6.31% | **{m_vt['max_drawdown_pct']:.2f}%** |
+| 总收益 | +139.58% | **{m_vt['total_return_pct']:+.2f}%** |
+| 平均换手 | 4.42x | **{summary['vol_targeted_avg_turnover_annual']:.2f}x** |
 
-本次刷新前，旧本地缓存曾让复跑得到 Sharpe 1.608 / CAGR 17.23% / 最大回撤 -8.07%。逐文件对比旧缓存与
-官方归档：43 个文件中有 23 个存在差异，共 3,300 行（约 0.22%），大部分是 spot 的 quote_volume，
-另有少量 OHLC 差异（例如 2024-10-28 20:00–21:00 UTC 的 BTCUSDT / SOLUSDT perp close）。重新拉官方
-数据后，这些差异消失，`triple_reversion_flow` 的 dev Sharpe 从 1.65 回到 1.99，Turtle System 2 的
-2020–2026 总收益从 +3,629% 回到 +3,931%。**旧缓存的 1.608 结果已作废。**
+完整指标、权重和逐日收益在 `results/factor11_default_riskcap45_20261220/`。这轮切换是同一份
+2022–2026 数据上的探索性结果；其风险上限选择详见
+`results/factor11_optimization_v2_20261220/REPORT.md`，不应视为新的未触碰 holdout。
 
-详情的机器可读文件：
+### 10.2 数据快照与旧缓存核对
 
-- `results/factor11_refetch_20261219/data_manifest.json`
-- `results/factor11_refetch_20261219/data_cache_diff_vs_previous.json`
+2026-12-19 重新拉取数据后，旧默认在展示精度内复现了 2026-12-18 的报告。此前旧本地缓存
+曾让复跑得到 Sharpe 1.608 / CAGR 17.23% / 最大回撤 -8.07%。逐文件对比旧缓存与官方归档：
+43 个文件中有 23 个存在差异，共 3,300 行（约 0.22%），大部分是 spot 的 quote_volume，
+另有少量 OHLC 差异（例如 2024-10-28 20:00–21:00 UTC 的 BTCUSDT / SOLUSDT perp close）。
+重新下载后这些差异消失，旧缓存的 1.608 结果作废。
+
+数据清单与差异文件：
+
+- `{results_dir.as_posix()}/data_manifest.json`
+- `{results_dir.as_posix()}/data_cache_diff_vs_previous.json`
 
 ### 10.3 复现命令
 
@@ -1266,7 +1289,8 @@ python scripts/build_factor_portfolio_optimized_11_report_zh.py --results-dir {r
 - 详细中文 HTML：[factor_portfolio_optimized_11_report.html](factor_portfolio_optimized_11_report.html)
 - Markdown：[factor_portfolio_optimized_11_report.md](factor_portfolio_optimized_11_report.md)
 - 机器可读摘要：[factor_portfolio_optimized_11_report_summary.json](factor_portfolio_optimized_11_report_summary.json)
-- 数据清单：[data_manifest.json](factor11_refetch_20261219/data_manifest.json)
+- 数据清单：[data_manifest.json](factor11_default_riskcap45_20261220/data_manifest.json)
+- 组合层优化实验：[REPORT.md](factor11_optimization_v2_20261220/REPORT.md)
 - 原始参考报告：[FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md](../FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md)
 - 因子实现：[factor_zoo.py](../src/perp_backtest/factor_zoo.py)、[factor_optimizer.py](../src/perp_backtest/factor_optimizer.py)
 
@@ -1317,7 +1341,15 @@ python scripts/build_factor_portfolio_optimized_11_report_zh.py --results-dir {r
                 "commit": commit,
                 "window": [start_str, end_str],
                 "observations": days,
-                "reproduced_reference": True,
+                "default_method": summary.get("method", {}).get("name"),
+                "cluster_risk_caps": summary.get("method", {}).get("cluster_risk_caps", {}),
+                "promoted_default": True,
+                "previous_default": {
+                    "sharpe": 1.8508,
+                    "cagr_pct": 19.4419,
+                    "annual_vol_pct": 9.8628,
+                    "max_drawdown_pct": -6.3136,
+                },
                 "data_manifest": str(results_dir / "data_manifest.json"),
                 "data_refresh": {
                     "date": "2026-12-19",

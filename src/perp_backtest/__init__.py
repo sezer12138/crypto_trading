@@ -10,12 +10,15 @@ from .config import ContractBacktestConfig, ContractSpec, MarginMode, RebalanceP
 from .engine import ContractBacktestEngine, run_contract_backtest
 from .factor_optimizer import (
     CLUSTER_CAPS,
+    CLUSTER_RISK_CAPS,
     FACTOR_CLUSTERS,
     apply_causal_volatility_target,
     build_walk_forward_weights,
+    capped_max_sharpe_with_risk_caps,
     cluster_max_sharpe_weights,
     cpcv_cluster_validation,
     deflated_sharpe_ratio,
+    risk_contribution_shares,
     walk_forward_folds,
 )
 from .factor_portfolio import (
@@ -44,6 +47,7 @@ __all__ = [
     "ContractBacktestResult",
     "ContractSpec",
     "CLUSTER_CAPS",
+    "CLUSTER_RISK_CAPS",
     "DEFAULT_PORTFOLIO_CONFIG",
     "DEFAULT_PORTFOLIO_METHOD",
     "EXTENDED_FACTOR_PORTFOLIO_NAMES",
@@ -66,6 +70,7 @@ __all__ = [
     "build_factor_weights",
     "build_walk_forward_weights",
     "apply_causal_volatility_target",
+    "capped_max_sharpe_with_risk_caps",
     "cluster_max_sharpe_weights",
     "cpcv_cluster_validation",
     "deflated_sharpe_ratio",
@@ -77,6 +82,7 @@ __all__ = [
     "load_factor_returns",
     "load_legacy_portfolio_weights",
     "load_momentum_factor_returns",
+    "risk_contribution_shares",
     "run_contract_backtest",
     "simulate_daily_rebalanced_portfolio",
     "walk_forward_folds",

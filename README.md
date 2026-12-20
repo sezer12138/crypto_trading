@@ -2,7 +2,7 @@
 
 中高频加密货币交易策略回测系统，支持 BTC/ETH/SOL 的历史数据获取、策略回测和收益可视化。
 
-> **当前默认策略（2026-12-18）：11 因子 cluster-capped walk-forward 组合。** 四簇 risk budget：carry 上限 50%、trend 50%（含 Momentum）、reversal/flow 25%、low-beta 10%；簇内 ERC + Ledoit-Wolf shrinkage，簇间 capped max Sharpe，100 次 block bootstrap，10% causal vol target。Walk-forward（2022-01-01 → 2026-11-30，10 折，扣 5 bps）Sharpe **1.851**、CAGR 19.44%、年化波动 9.86%、最大回撤 -6.31%；CPCV 中位 Sharpe 2.65、DSR(N=100) p=0.034。默认配置见 `config/factor_portfolio_default.yaml`，报告见 [FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md](FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md)。旧 10 因子线性回归版保留为 legacy baseline。
+> **当前默认策略（2026-12-20）：11 因子 cluster-capped walk-forward 组合 + trend 风险贡献上限 45%。** 四簇 risk budget：carry 上限 50%、trend 50%（含 Momentum）、reversal/flow 25%、low-beta 10%；簇内 ERC + Ledoit-Wolf shrinkage，簇间 capped max Sharpe 并限制 trend 的风险贡献 ≤45%，100 次 block bootstrap，10% causal vol target。Walk-forward（2022-01-01 → 2026-11-30，10 折，扣 5 bps）Sharpe **1.905**、CAGR 20.07%、年化波动 9.86%、最大回撤 -5.88%；CPCV 中位 Sharpe 2.65、DSR(N=100) p=0.025。默认配置见 `config/factor_portfolio_default.yaml`，报告见 [FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md](FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md)。旧 10 因子线性回归版保留为 legacy baseline。
 
 ## 🆕 中高频事件策略（Carry-Anchored Event Strategy，2026-12 研究）
 
@@ -98,7 +98,7 @@ python scripts/run_hf_dashboard.py --config config/hf_testnet.yaml --port 8765
 - 等权十因子基准全样本 Sharpe 1.96 / OOS 0.93；回归组合明显更好，但 OOS 远低于样本内 3.51，且底层因子本身经过大量筛选，不能当作无偏前瞻业绩。
 - **Momentum 加入测试**：把仓库内置 `MomentumStrategy`（BTC/ETH/SOL 现货 1h、1500h 趋势过滤 + 30% 波动目标）作为第 11 个 sleeve 重新拟合。当时 1%-50% 约束下 momentum 只拿到 1% 下限，Sharpe 几乎不变（2.840→2.842）；去掉 1% 下限后它拿到 8.69%，Sharpe 小幅升到 2.977，但 CAGR 降 3.56pp。后来采用 cluster/walk-forward 优化后，11 因子版成为当前默认。详见 [FACTOR_PORTFOLIO_MOMENTUM_REPORT.md](FACTOR_PORTFOLIO_MOMENTUM_REPORT.md)。
 - **组合方法调研**：对比了 1/N、逆波动率、ERC、最小方差、最大分散化、HRP 和约束最大夏普，并整理了 shrink covariance、resampled optimization、HRP/NCO、Black-Litterman、vol targeting 等方法。见 [FACTOR_COMBINATION_METHODS_RESEARCH.md](FACTOR_COMBINATION_METHODS_RESEARCH.md)。
-- **当前默认：11 因子稳健优化版**：carry/趋势/反转/low-beta 四簇 risk budget，簇内 ERC，Ledoit-Wolf shrinkage 协方差 + capped max Sharpe + 100 次 block bootstrap，10% causal vol target，expanding walk-forward（2022-01 起，10 折，5 bps 换手成本）。最终 walk-forward Sharpe **1.851**、CAGR 19.44%、波动 9.86%、最大回撤 -6.31%；CPCV 15 条路径中位 Sharpe 2.65、最低 0.99；DSR N=100 时 z=1.83 / p=0.034。默认配置见 `config/factor_portfolio_default.yaml`；旧 10 因子配置移到 `config/factor_portfolio_legacy_10.yaml`。详见 [FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md](FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md)。
+- **当前默认：11 因子稳健优化版 + trend 风险贡献上限 45%**：carry/趋势/反转/low-beta 四簇 risk budget，簇内 ERC，Ledoit-Wolf shrinkage 协方差 + capped max Sharpe + 100 次 block bootstrap，10% causal vol target，expanding walk-forward（2022-01 起，10 折，5 bps 换手成本）。在权重上限之上，还限制 trend 簇的训练期风险贡献份额 ≤45%（当前默认，2026-12-20 起）。最终 walk-forward Sharpe **1.905**、CAGR 20.07%、波动 9.86%、最大回撤 -5.88%；CPCV 15 条路径中位 Sharpe 2.65、最低 1.01；DSR N=100 时 z=1.96 / p=0.025。默认配置见 `config/factor_portfolio_default.yaml`；旧 10 因子配置移到 `config/factor_portfolio_legacy_10.yaml`。详见 [FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md](FACTOR_PORTFOLIO_OPTIMIZED_11_REPORT.md)。
 
 完整方法、权重、成本假设和局限见 [FACTOR_PORTFOLIO_REPORT.md](FACTOR_PORTFOLIO_REPORT.md)。复跑：`python scripts/backtest_factor_portfolio.py`；实现位于 `src/perp_backtest/factor_portfolio.py`。
 

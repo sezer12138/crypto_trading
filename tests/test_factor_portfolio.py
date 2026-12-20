@@ -24,7 +24,11 @@ from perp_backtest.factor_portfolio import (  # noqa: E402
     load_legacy_portfolio_weights,
     simulate_daily_rebalanced_portfolio,
 )
-from perp_backtest.factor_optimizer import CLUSTER_CAPS, FACTOR_CLUSTERS  # noqa: E402
+from perp_backtest.factor_optimizer import (  # noqa: E402
+    CLUSTER_CAPS,
+    CLUSTER_RISK_CAPS,
+    FACTOR_CLUSTERS,
+)
 
 
 def _returns(periods: int = 240, seed: int = 4) -> pd.DataFrame:
@@ -58,7 +62,7 @@ def test_committed_default_weights_are_valid_and_complete():
     assert (weights >= 0).all()
     for cluster, names in FACTOR_CLUSTERS.items():
         assert weights[list(names)].sum() <= CLUSTER_CAPS[cluster] + 1e-7
-    assert DEFAULT_PORTFOLIO_METHOD == "walk_forward_cluster_vol_target"
+    assert DEFAULT_PORTFOLIO_METHOD == "walk_forward_cluster_risk_cap_vol_target"
 
     legacy = load_legacy_portfolio_weights()
     assert list(legacy.index) == list(FACTOR_PORTFOLIO_NAMES)
@@ -66,6 +70,14 @@ def test_committed_default_weights_are_valid_and_complete():
     assert (legacy >= 0.01 - 1e-12).all()
     assert (legacy <= 0.50 + 1e-12).all()
     assert LEGACY_PORTFOLIO_METHOD == "bounded_recommended"
+
+
+def test_committed_default_config_declares_the_trend_risk_cap():
+    import yaml
+
+    config = yaml.safe_load((PROJECT_ROOT / "config" / "factor_portfolio_default.yaml").read_text())
+    assert config["cluster_risk_caps"] == CLUSTER_RISK_CAPS
+    assert config["method"] == DEFAULT_PORTFOLIO_METHOD
 
 
 def test_ols_weights_match_max_sharpe_direction():
