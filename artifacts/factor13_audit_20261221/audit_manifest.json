@@ -1,0 +1,47 @@
+{
+  "audit_version": 1,
+  "candidate": "factor13_candidate_v2_20261221",
+  "status": "risk_controlled_candidate",
+  "prospective_start": "2026-12-20",
+  "as_of": "2026-11-30",
+  "config_sha256": "133bdbd3192793abba35c3c8372eee7ea24858ba4d804316ee1d70f3013d4483",
+  "data_sha256": "c273bb44184d686e51cc99202fcd4db7c8049ee8c53b063e04a991febdf0bc46",
+  "data_file_count": 181,
+  "git": {
+    "commit": "d5478817a04e46ddb43b3da3c1770f4bc8396338",
+    "dirty": true
+  },
+  "checks": {
+    "sharpe_abs_diff": 3.552713678800501e-15,
+    "cagr_pct_abs_diff": 8.881784197001252e-14,
+    "max_drawdown_pct_abs_diff": 1.6697754290362354e-13,
+    "final_weights_max_abs_diff": 9.020562075079397e-17
+  },
+  "required_inputs": {
+    "summary": "factor_portfolio_optimized_13_summary.json",
+    "returns": "factor_portfolio_optimized_13_returns.csv",
+    "weights": "factor_portfolio_optimized_13_weights.csv",
+    "equity": "factor_portfolio_optimized_13_equity.csv"
+  },
+  "folds": 8,
+  "event_top8_rows": 80,
+  "reported_metrics": {
+    "sharpe": 2.7152535072937534,
+    "cagr_pct": 27.117734415235063,
+    "annual_vol_pct": 8.98751431372279,
+    "max_drawdown_pct": -4.69278568803051,
+    "total_return_pct": 156.0116256103245,
+    "avg_daily_bps": 6.685857469092773
+  },
+  "risk_caps": {
+    "trend": 0.45,
+    "reversal_flow": 0.25,
+    "p_top30": 0.2,
+    "vwap_event": 0.2
+  },
+  "optional_artifacts": [
+    "factor13_stress_report.json",
+    "factor13_stress_report_scenarios.csv",
+    "factor13_contract_replay.json"
+  ]
+}

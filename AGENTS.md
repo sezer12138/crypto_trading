@@ -414,6 +414,19 @@ Sharpe is the standard arithmetic annualized ratio with a zero risk-free rate by
   2.560 / min 1.530; DSR N=100 z=3.43 / p=0.0003. See
   `FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md` and
   `results/factor13_default_20261220/factor_portfolio_optimized_13_summary.json`.
+- **2026-12-22 default: risk-hardened v2.** The frozen v1 config is
+  `config/factor_portfolio_frozen_20261220.yaml`; the current candidate adds a
+  25% `reversal_flow` risk-contribution cap (solver has a deterministic
+  multi-start fallback). The latest same-window rerun through 2026-12-20 gives
+  v1 Sharpe 2.738 / CAGR 25.72% / max DD -3.59% and v2 Sharpe 2.650 /
+  CAGR 26.22% / max DD -4.69%; reversal average risk share falls from 39.29% to
+  22.50%. See `FACTOR13_SAME_WINDOW_COMPARISON_20261220.md`,
+  `FACTOR13_RISK_HARDENING_REPORT.md`, `scripts/compare_factor13_runs.py`,
+  `scripts/stress_factor_portfolio.py`, `scripts/replay_factor13_contract.py`,
+  and `scripts/build_factor13_audit.py`.
+  The combined contract replay shows same-account gross 1.36x average / 1.83x
+  max; a separate fully collateralised spot wallet plus 5x perp wallet is not
+  fundable at full target and its perp wallet depletes without transfers.
 - To reproduce the previous 11-factor trend-risk-cap 45% research version, pass
   `--no-alt-alpha --first-test 2022-01-01` to `scripts/optimize_factor_portfolio.py`.
   It writes the `factor_portfolio_optimized_11_*` prefix in that mode; the default

@@ -13,16 +13,19 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from perp_backtest.factor_optimizer import (  # noqa: E402
     CLUSTER_CAPS,
+    DEFAULT_CLUSTER_RISK_CAPS,
     FACTOR_CLUSTERS,
     apply_causal_volatility_target,
     bootstrap_cluster_weights,
     capped_max_sharpe,
+    capped_max_sharpe_with_risk_caps,
     cluster_max_sharpe_weights,
     cpcv_cluster_validation,
     deflated_sharpe_ratio,
     erc_weights,
     ledoit_wolf_covariance,
     project_capped_simplex,
+    risk_contribution_shares,
     simulate_dynamic_weights,
     walk_forward_folds,
 )
@@ -78,6 +81,27 @@ def test_capped_max_sharpe_and_cluster_caps():
     projected = project_capped_simplex(np.ones(4), caps)
     assert abs(projected.sum() - 1.0) < 1e-10
     assert (projected <= caps + 1e-10).all()
+
+
+def test_risk_cap_solver_binds_a_concentrated_component():
+    mean = np.array([0.10, 0.01, 0.01])
+    covariance = np.diag([1.0, 0.1, 0.1])
+    weights = capped_max_sharpe_with_risk_caps(
+        mean,
+        covariance,
+        np.ones(3),
+        np.array([0.20, np.inf, np.inf]),
+    )
+    shares = risk_contribution_shares(weights, covariance)
+    assert shares[0] <= 0.20 + 1e-6
+    assert abs(weights.sum() - 1.0) < 1e-8
+
+
+def test_default_13_cluster_risk_caps_include_reversal_flow():
+    assert DEFAULT_CLUSTER_RISK_CAPS["reversal_flow"] == 0.25
+    assert DEFAULT_CLUSTER_RISK_CAPS["trend"] == 0.45
+    assert DEFAULT_CLUSTER_RISK_CAPS["p_top30"] == 0.20
+    assert DEFAULT_CLUSTER_RISK_CAPS["vwap_event"] == 0.20
 
 
 def test_bootstrap_cluster_weights_are_valid_and_stable_shape():

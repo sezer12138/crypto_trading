@@ -1,0 +1,154 @@
+{
+  "window": [
+    "2023-01-01",
+    "2026-12-20"
+  ],
+  "v1_dir": "/Users/wenkai.yang2/Documents/trading/factor-mining/results/factor13_compare_20261220_v1",
+  "v2_dir": "/Users/wenkai.yang2/Documents/trading/factor-mining/results/factor13_compare_20261220_v2",
+  "metrics": [
+    {
+      "metric": "sharpe",
+      "v1": 2.7381342149335257,
+      "v2": 2.650190418444551,
+      "delta_v2_minus_v1": -0.08794379648897488
+    },
+    {
+      "metric": "cagr_pct",
+      "v1": 25.721765286216723,
+      "v2": 26.222142590274867,
+      "delta_v2_minus_v1": 0.5003773040581443
+    },
+    {
+      "metric": "annual_vol_pct",
+      "v1": 8.4931268325213,
+      "v2": 8.939595689779962,
+      "delta_v2_minus_v1": 0.4464688572586617
+    },
+    {
+      "metric": "max_drawdown_pct",
+      "v1": -3.5947522356089,
+      "v2": -4.692785688631195,
+      "delta_v2_minus_v1": -1.0980334530222953
+    },
+    {
+      "metric": "total_return_pct",
+      "v1": 148.26660598841463,
+      "v2": 152.2152572817924,
+      "delta_v2_minus_v1": 3.9486512933777647
+    },
+    {
+      "metric": "avg_daily_bps",
+      "v1": 6.371320869012761,
+      "v2": 6.490857764883031,
+      "delta_v2_minus_v1": 0.11953689587026961
+    }
+  ],
+  "v1_cpcv": 2.5709079529824237,
+  "v2_cpcv": 2.5783717818775806,
+  "v1_dsr_z": 3.4254513206541737,
+  "v2_dsr_z": 3.168715737489832,
+  "return_correlation": 0.9571036752757219,
+  "risk_shares": [
+    {
+      "cluster": "carry",
+      "v1_risk_share": 0.1635340039102029,
+      "v2_risk_share": 0.22245617403505952,
+      "delta": 0.05892217012485662
+    },
+    {
+      "cluster": "trend",
+      "v1_risk_share": 0.1434101486966378,
+      "v2_risk_share": 0.21502235987161525,
+      "delta": 0.07161221117497746
+    },
+    {
+      "cluster": "reversal_flow",
+      "v1_risk_share": 0.3929235917912941,
+      "v2_risk_share": 0.2250037617515908,
+      "delta": -0.16791983003970332
+    },
+    {
+      "cluster": "low_beta",
+      "v1_risk_share": 0.04449715171065031,
+      "v2_risk_share": 0.06105953537521929,
+      "delta": 0.016562383664568983
+    },
+    {
+      "cluster": "p_top30",
+      "v1_risk_share": 0.11227069321508337,
+      "v2_risk_share": 0.12175278448214716,
+      "delta": 0.009482091267063786
+    },
+    {
+      "cluster": "vwap_event",
+      "v1_risk_share": 0.14336441067613148,
+      "v2_risk_share": 0.154705384484368,
+      "delta": 0.01134097380823651
+    }
+  ],
+  "stress": [
+    {
+      "scenario": "funding_reversal",
+      "v1_cumulative_pct": -4.02985996017533,
+      "v2_cumulative_pct": -4.12813318119677,
+      "v1_max_dd_pct": -4.02985996017533,
+      "v2_max_dd_pct": -4.12813318119677
+    },
+    {
+      "scenario": "basis_blowout",
+      "v1_cumulative_pct": -3.426582329590111,
+      "v2_cumulative_pct": -3.5118999689302433,
+      "v1_max_dd_pct": -3.426582329590111,
+      "v2_max_dd_pct": -3.5118999689302433
+    },
+    {
+      "scenario": "alt_crash",
+      "v1_cumulative_pct": -6.729600044701167,
+      "v2_cumulative_pct": -6.311438967755101,
+      "v1_max_dd_pct": -6.729600044701167,
+      "v2_max_dd_pct": -6.311438967755101
+    },
+    {
+      "scenario": "vwap_stop_streak",
+      "v1_cumulative_pct": -3.564964519796876,
+      "v2_cumulative_pct": -3.529455524510583,
+      "v1_max_dd_pct": -3.564964519796876,
+      "v2_max_dd_pct": -3.529455524510583
+    },
+    {
+      "scenario": "combined",
+      "v1_cumulative_pct": -13.731199025620311,
+      "v2_cumulative_pct": -13.397677311690437,
+      "v1_max_dd_pct": -13.731199025620311,
+      "v2_max_dd_pct": -13.397677311690437
+    }
+  ],
+  "contract_replay": [
+    {
+      "run": "v1",
+      "same_sharpe": 2.368636983262313,
+      "same_cagr_pct": 23.68498151076821,
+      "same_vol_pct": 9.151814074499072,
+      "same_max_dd_pct": -5.016637489192199,
+      "avg_gross": 1.3933764066606833,
+      "max_gross": 1.856904699228485,
+      "max_margin_utilization": 0.3713809398456972,
+      "split_status": "failed",
+      "split_reason": "separate wallet equity depleted at collateral iteration 2; min spot=7000.00, min perp=0.00",
+      "split_target_scale": 0.939686440281244
+    },
+    {
+      "run": "v2",
+      "same_sharpe": 2.326343952592179,
+      "same_cagr_pct": 24.486472678766734,
+      "same_vol_pct": 9.614692982572153,
+      "same_max_dd_pct": -5.043534450490994,
+      "avg_gross": 1.3620919364704984,
+      "max_gross": 1.8334171176019596,
+      "max_margin_utilization": 0.36668342352039185,
+      "split_status": "failed",
+      "split_reason": "separate wallet equity depleted at collateral iteration 2; min spot=7000.00, min perp=0.00",
+      "split_target_scale": 0.9071007368992282
+    }
+  ]
+}

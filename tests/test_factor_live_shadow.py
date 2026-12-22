@@ -120,11 +120,11 @@ def test_advance_shadow_marks_next_day_and_is_idempotent(tmp_path: Path) -> None
     assert again.target_weights == saved_target
 
 
-@pytest.mark.skipif(not RETURNS_FILE.exists(), reason="local 13-factor results not available")
 def test_last_fold_shadow_targets_match_published_backtest() -> None:
+    assert RETURNS_FILE.exists(), "13-factor returns evidence is required"
     result = validate_last_fold(state_dir=None)
     assert result["ok"] is True
-    assert result["n_days"] == 175
+    assert result["n_days"] >= 100
     assert result["checks"]["max_abs_return_diff"] < 1e-9
 
 

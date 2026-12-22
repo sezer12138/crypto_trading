@@ -62,6 +62,10 @@ DEFAULT_CLUSTER_CAPS = {
 }
 DEFAULT_CLUSTER_RISK_CAPS = {
     **CLUSTER_RISK_CAPS,
+    # The 2026-12-21 review found that reversal_flow consumed about 39% of
+    # portfolio variance at a 19% weight and had no risk cap.  This is a risk
+    # control change, not an alpha or sleeve-parameter change.
+    "reversal_flow": 0.25,
     "p_top30": 0.20,
     "vwap_event": 0.20,
 }
@@ -243,7 +247,8 @@ def capped_max_sharpe_with_risk_caps(
         constraints.append({"type": "ineq", "fun": cap_fun, "jac": cap_jac})
 
     feasible: list[tuple[float, np.ndarray]] = []
-    for start in _risk_cap_starts(baseline, caps, indices):
+
+    def try_start(start: np.ndarray) -> None:
         result = minimize(
             negative_sharpe,
             start,
@@ -254,12 +259,27 @@ def capped_max_sharpe_with_risk_caps(
             options={"ftol": 1e-12, "maxiter": max_iter},
         )
         if not result.success:
-            continue
+            return
         weights = np.clip(result.x, 0.0, caps)
         weights = weights / weights.sum()
         achieved = risk_contribution_shares(weights, covariance)
         if np.all(achieved <= risk_caps_array + 1e-6):
             feasible.append((negative_sharpe(weights), weights))
+
+    for start in _risk_cap_starts(baseline, caps, indices):
+        try_start(start)
+
+    # SLSQP can miss a feasible point when the max-Sharpe baseline sits at a
+    # weight cap and the risk-share constraint is highly nonlinear.  Add a
+    # deterministic set of projected random starts only on that failure path.
+    # The seed is fixed so the weight fit remains reproducible.
+    if not feasible:
+        rng = np.random.default_rng(20261221)
+        for _ in range(64):
+            raw = rng.random(p) * caps
+            try_start(project_capped_simplex(raw, caps))
+            if feasible:
+                break
 
     if not feasible:
         raise RuntimeError("risk-capped max-Sharpe solver did not find a feasible solution")

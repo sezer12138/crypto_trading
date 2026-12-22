@@ -1,0 +1,109 @@
+{
+  "weights": {
+    "turtle": 0.009359680854024971,
+    "spot_perp_carry": 0.702379993999608,
+    "triple_reversion_flow": 0.21430699676706993,
+    "quality_momentum_lowvol": 0.010924831292590571,
+    "regime_trend_blend": 0.017898538402883933,
+    "low_beta_trend": 0.0341608668476139,
+    "multihorizon_trend": 0.005668107542818927,
+    "keltner_breakout": 0.006056190596299563,
+    "dual_momentum": 0.021334817575971585,
+    "range_expansion": 0.02457170101073768,
+    "momentum": 0.03650137518862072,
+    "p_top30": 0.17814585078052755,
+    "vwap_event": 0.2386910491412326
+  },
+  "risk_shares": {
+    "sample_covariance": {
+      "turtle": 0.02399867354274315,
+      "spot_perp_carry": 0.0018222857386458703,
+      "triple_reversion_flow": 0.26316514169034433,
+      "quality_momentum_lowvol": 0.02676411072574751,
+      "regime_trend_blend": 0.02376029755195413,
+      "low_beta_trend": 0.07232427352892505,
+      "multihorizon_trend": 0.027466638912365123,
+      "keltner_breakout": 0.027690002267137283,
+      "dual_momentum": 0.0286835140107443,
+      "range_expansion": 0.026597442962330808,
+      "momentum": 0.02773240776524253,
+      "p_top30": 0.20148718504723367,
+      "vwap_event": 0.24850802625658622
+    },
+    "downside_covariance": {
+      "turtle": 0.034157213163855726,
+      "spot_perp_carry": 0.005970674983223577,
+      "triple_reversion_flow": 0.2554516387317357,
+      "quality_momentum_lowvol": 0.023555296102061737,
+      "regime_trend_blend": 0.030922938284954637,
+      "low_beta_trend": 0.05704221853136448,
+      "multihorizon_trend": 0.027635599241822992,
+      "keltner_breakout": 0.02757110576882073,
+      "dual_momentum": 0.03036377962705319,
+      "range_expansion": 0.027593024323112822,
+      "momentum": 0.027019993517602398,
+      "p_top30": 0.2975662476320079,
+      "vwap_event": 0.15515027009238402
+    },
+    "worst_portfolio_days_covariance": {
+      "turtle": 0.03748211967407131,
+      "spot_perp_carry": -0.012703593205149577,
+      "triple_reversion_flow": 0.25698598124020494,
+      "quality_momentum_lowvol": 0.022057649110482518,
+      "regime_trend_blend": 0.021066924131060927,
+      "low_beta_trend": 0.07609355717242176,
+      "multihorizon_trend": 0.026357104239465287,
+      "keltner_breakout": 0.024995839552434947,
+      "dual_momentum": 0.022378979578611954,
+      "range_expansion": 0.01569442577293032,
+      "momentum": 0.021992978526157354,
+      "p_top30": 0.10209424772165607,
+      "vwap_event": 0.3855037864856521
+    }
+  },
+  "scenario_results": [
+    {
+      "scenario": "funding_reversal",
+      "description": "Carry earns -10 bp/day for the full horizon instead of positive funding.",
+      "horizon_days": 60,
+      "cumulative_return_pct": -4.128133182425731,
+      "worst_day_pct": -0.07023799939996081,
+      "max_drawdown_pct": -4.128133182425731
+    },
+    {
+      "scenario": "basis_blowout",
+      "description": "One-day 5% adverse basis move in the spot-perp carry sleeve.",
+      "horizon_days": 5,
+      "cumulative_return_pct": -3.5118999699980447,
+      "worst_day_pct": -3.5118999699980407,
+      "max_drawdown_pct": -3.5118999699980447
+    },
+    {
+      "scenario": "alt_crash",
+      "description": "One-day 10% shock to P top-30, VWAP event and triple reversal/flow.",
+      "horizon_days": 5,
+      "cumulative_return_pct": -6.311438966888305,
+      "worst_day_pct": -6.311438966888301,
+      "max_drawdown_pct": -6.311438966888305
+    },
+    {
+      "scenario": "vwap_stop_streak",
+      "description": "VWAP event loses 3% per day for five consecutive days.",
+      "horizon_days": 10,
+      "cumulative_return_pct": -3.5294555233430502,
+      "worst_day_pct": -0.7160731474236978,
+      "max_drawdown_pct": -3.5294555233430502
+    },
+    {
+      "scenario": "combined",
+      "description": "Negative carry, a one-day alt crash and a five-day VWAP stop streak.",
+      "horizon_days": 60,
+      "cumulative_return_pct": -13.397677310931444,
+      "worst_day_pct": -7.097750113711959,
+      "max_drawdown_pct": -13.397677310931444
+    }
+  ],
+  "as_of": "2026-11-30",
+  "volatility_scale": 1.5,
+  "effective_weight_sum": 1.4999999999999998
+}

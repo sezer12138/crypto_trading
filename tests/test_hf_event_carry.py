@@ -15,6 +15,7 @@ from hf.event_carry import (  # noqa: E402
     build_event_weights,
     make_walk_forward_folds,
     trend_mask,
+    validation_window,
     vwap_deviation,
 )
 
@@ -85,6 +86,14 @@ def test_walk_forward_folds_are_contiguous_and_ordered():
         if previous_test_end is not None:
             assert test_start == previous_test_end
         previous_test_end = test_end
+
+
+def test_validation_window_excludes_first_test_bar():
+    index = pd.date_range("2024-01-01", periods=8, freq="D", tz="UTC")
+    returns = pd.Series(np.arange(8.0), index=index)
+    window = validation_window(returns, index[0], index[5])
+    assert list(window.index) == list(index[:5])
+    assert index[5] not in window.index
 
 
 def test_combine_returns_requires_unit_weights_and_blends():

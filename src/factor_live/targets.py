@@ -227,6 +227,102 @@ def event_symbol_weights(
     return ensemble.loc[stamp]
 
 
+def event_symbol_weights_panel(
+    config_path: str | Path = DEFAULT_EVENT_CONFIG,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    symbols: Sequence[str] = CANDIDATES,
+) -> pd.DataFrame:
+    """Rebuild the stitched top-8 hourly event target panel from saved folds."""
+
+    config = json.loads(Path(config_path).read_text())
+    frames = {symbol: load_full(symbol, "1h", 3650, "perp", Path(cache_dir)) for symbol in symbols}
+    closes = pd.DataFrame({s: f["close"] for s, f in frames.items()})
+    volumes = pd.DataFrame({s: f["volume"] for s, f in frames.items()})
+    mask = trend_mask(closes["BTCUSDT"], config["config"]["trend_filter"])
+    devs = {window: vwap_deviation(closes, volumes, window) for window in (2, 4)}
+    parts: list[pd.DataFrame] = []
+    for fold in config["config"]["folds"]:
+        selected = fold["selected"]
+        accum = pd.DataFrame(0.0, index=closes.index, columns=closes.columns)
+        for window, threshold, hold, cap in selected:
+            weights, _ = build_event_weights(
+                devs[int(window)],
+                float(threshold),
+                int(hold),
+                float(cap),
+                mask,
+                int(config["config"].get("entry_delay", 0)),
+            )
+            accum = accum.add(weights, fill_value=0.0)
+        ensemble = accum / float(len(selected))
+        start = pd.Timestamp(fold["test_start"])
+        end = pd.Timestamp(fold["test_end"])
+        if start.tzinfo is None:
+            start = start.tz_localize("UTC")
+        if end.tzinfo is None:
+            end = end.tz_localize("UTC")
+        parts.append(ensemble.loc[start:end])
+    panel = pd.concat(parts).sort_index()
+    return panel[~panel.index.duplicated(keep="first")]
+
+
+def load_factor13_internal_targets(
+    results_dir: str | Path = DEFAULT_RESULTS_DIR,
+    *,
+    event_config_path: str | Path = DEFAULT_EVENT_CONFIG,
+    p_weights_path: str | Path = DEFAULT_P_WEIGHTS,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+) -> dict[str, pd.DataFrame]:
+    """Load the exact internal target panel for every default sleeve."""
+
+    results_dir = Path(results_dir)
+    out: dict[str, pd.DataFrame] = {}
+    for name in ("spot_perp_carry", *FACTOR_ZOO_NAMES):
+        out[name] = _read_weight_matrix(results_dir / f"factor_zoo_{name}_weights.csv")
+    out["turtle"] = 0.5 * (
+        _read_weight_matrix(results_dir / "turtle_s1_weights.csv")
+        + _read_weight_matrix(results_dir / "turtle_s2_weights.csv")
+    )
+    momentum_path = results_dir / "factor_momentum_weights.csv"
+    if not momentum_path.exists():
+        raise FileNotFoundError(
+            f"{momentum_path} is required; rebuild it with scripts/build_momentum_factor.py"
+        )
+    out["momentum"] = _read_weight_matrix(momentum_path)
+    p_weights = _read_weight_matrix(Path(p_weights_path))
+    from quandora.backtest import apply_holding_period
+
+    out["p_top30"] = apply_holding_period(p_weights, 3)
+    hourly = event_symbol_weights_panel(event_config_path, cache_dir)
+    out["vwap_event"] = hourly.groupby(hourly.index.floor("D")).last()
+    return out
+
+
+def combine_internal_targets(
+    internal: Mapping[str, pd.DataFrame],
+    effective_sleeve_weights: pd.DataFrame,
+) -> pd.DataFrame:
+    """Combine sleeve targets at decision close with the next day's allocation.
+
+    ``effective_sleeve_weights.loc[D]`` is the allocation used for the return
+    earned on day D.  A target observed at the close of D-1 therefore uses the
+    D row.  Shifting the allocation back one row aligns the two conventions.
+    """
+
+    allocation = effective_sleeve_weights.sort_index().shift(-1).ffill()
+    combined: pd.DataFrame | None = None
+    for name, frame in internal.items():
+        if name not in allocation.columns:
+            raise ValueError(f"missing sleeve allocation for {name}")
+        sleeve_weight = allocation[name].reindex(frame.index).fillna(0.0)
+        contribution = frame.fillna(0.0).mul(sleeve_weight, axis=0)
+        combined = contribution if combined is None else combined.add(contribution, fill_value=0.0)
+    if combined is None:
+        raise ValueError("no sleeve target panels supplied")
+    combined = combined.sort_index()
+    return combined[combined.abs().sum(axis=1) > 1e-12]
+
+
 def expand_symbol_targets(
     sleeve_target_weights: Mapping[str, float],
     decision_date: Any,

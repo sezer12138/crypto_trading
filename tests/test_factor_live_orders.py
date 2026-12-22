@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -84,12 +85,13 @@ def test_symbol_targets_are_aggregated_and_omit_spot_carry() -> None:
     from factor_live.shadow import DEFAULT_RESULTS_DIR, load_default_config, ordered_base_weights
     from factor_live.targets import expand_symbol_targets
 
-    if not (DEFAULT_RESULTS_DIR / "factor_portfolio_optimized_13_summary.json").exists():
-        pytest.skip("local 13-factor results are not available")
+    returns_path = DEFAULT_RESULTS_DIR / "factor_portfolio_optimized_13_returns.csv"
+    assert returns_path.exists(), "13-factor returns evidence is required"
+    last_date = pd.read_csv(returns_path, index_col=0, parse_dates=True).index.max()
     base = ordered_base_weights(load_default_config()) * 1.5
     plan = expand_symbol_targets(
         base,
-        "2026-12-19",
+        last_date,
         include_spot_carry=False,
         include_momentum=False,
         include_event=False,
@@ -102,7 +104,7 @@ def test_symbol_targets_are_aggregated_and_omit_spot_carry() -> None:
 
     full = expand_symbol_targets(
         base,
-        "2026-12-19",
+        last_date,
         include_spot_carry=True,
         include_momentum=False,
         include_event=False,

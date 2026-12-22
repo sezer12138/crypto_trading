@@ -78,6 +78,20 @@ def main() -> int:
         help="Maximum trend-cluster share of portfolio variance (default: 0.45).",
     )
     parser.add_argument(
+        "--reversal-risk-cap",
+        type=float,
+        default=DEFAULT_CLUSTER_RISK_CAPS["reversal_flow"],
+        help=(
+            "Maximum reversal_flow share of portfolio variance in the 13-sleeve "
+            "candidate (default: 0.25)."
+        ),
+    )
+    parser.add_argument(
+        "--no-reversal-risk-cap",
+        action="store_true",
+        help="Reproduce the frozen v1 allocation without the reversal_flow risk cap.",
+    )
+    parser.add_argument(
         "--no-risk-cap",
         action="store_true",
         help="Disable the risk-contribution caps (pre-2026-12-20 optimizer).",
@@ -113,6 +127,11 @@ def main() -> int:
         risk_caps = {}
     else:
         risk_caps["trend"] = args.trend_risk_cap
+        if use_alt_alpha:
+            if args.no_reversal_risk_cap:
+                risk_caps.pop("reversal_flow", None)
+            else:
+                risk_caps["reversal_flow"] = args.reversal_risk_cap
     folds = walk_forward_folds(
         returns.index,
         first_test=args.first_test,

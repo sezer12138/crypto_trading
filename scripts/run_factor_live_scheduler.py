@@ -69,9 +69,32 @@ def latest_closed_event_hour() -> str:
 def sync_default_weights() -> None:
     summary = json.loads((RESULTS / "factor_portfolio_optimized_13_summary.json").read_text())
     final = {k: float(v) for k, v in summary["final_fold_weights"].items()}
+    returns = pd.read_csv(
+        RESULTS / "factor_portfolio_optimized_13_returns.csv",
+        index_col=0,
+        parse_dates=True,
+    )
     config = yaml.safe_load(CONFIG.read_text())
-    if any(abs(float(config["weights"].get(k, 0.0)) - v) > 1e-10 for k, v in final.items()):
+    average = {
+        k: float(v) for k, v in summary.get("average_walk_forward_weights", {}).items()
+    }
+    scale = float(returns["vol_scale"].dropna().iloc[-1])
+    as_of = str(summary["method"]["walk_forward"]["last_test"])
+    changed = (
+        any(abs(float(config["weights"].get(k, 0.0)) - v) > 1e-10 for k, v in final.items())
+        or abs(float(config.get("last_volatility_scale", 0.0)) - scale) > 1e-12
+        or str(config.get("as_of")) != as_of
+        or any(
+            abs(float(config.get("average_walk_forward_weights", {}).get(k, 0.0)) - v)
+            > 1e-12
+            for k, v in average.items()
+        )
+    )
+    if changed:
         config["weights"] = final
+        config["average_walk_forward_weights"] = average
+        config["last_volatility_scale"] = scale
+        config["as_of"] = as_of
         CONFIG.write_text(yaml.safe_dump(config, sort_keys=False))
         log("default config weights synced from optimizer final_fold_weights")
         # A fresh fold after a refit requires a shadow state rebuild. Fail early.

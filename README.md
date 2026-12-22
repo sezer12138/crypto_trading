@@ -4,11 +4,16 @@
 causal walk-forward、10% 波动率目标**的多因子组合；另有海龟、单资产 Momentum、
 VWAP-dip event 与 Quandora P 等研究模块。
 
-> **当前默认策略（2026-12-20 起）：13 因子 cluster-capped walk-forward 组合。**
+> **当前默认策略（2026-12-22 起）：13 因子 cluster-capped walk-forward v2，
+> 含 `reversal_flow` 25% 风险贡献上限。**
 > 默认方法 `walk_forward_cluster_risk_cap_alt_alpha_vol_target`；默认配置
 > [`config/factor_portfolio_default.yaml`](config/factor_portfolio_default.yaml)；
 > 默认策略回测报告
 > [`FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md`](FACTOR_PORTFOLIO_OPTIMIZED_13_REPORT.md)。
+> 2026-12-21 v2 风控报告：
+> [`FACTOR13_RISK_HARDENING_REPORT.md`](FACTOR13_RISK_HARDENING_REPORT.md)。
+> 2026-12-21 同窗口（截至 2026-12-20）v1/v2 对比：
+> [`FACTOR13_SAME_WINDOW_COMPARISON_20261220.md`](FACTOR13_SAME_WINDOW_COMPARISON_20261220.md)。
 
 ## 当前默认策略：13 因子多因子组合
 
@@ -17,6 +22,19 @@ cluster。当前回测使用 **2023-01-01 → 2026-12-19** 的 8 折 expanding w
 （首折训练从 2022-04-16 开始，因为 VWAP event OOS 从该日开始）。
 
 ### 最近回测结果（vol-targeted，扣 5 bps 组合换手成本）
+
+> 下表是 **冻结 v1 基线（截至 2026-12-19）**。2026-12-21 的
+> `factor13_candidate_v2_20261221` 新增 `reversal_flow` 25% 风险贡献上限，
+> 数据截至 2026-11-30：Sharpe **2.715**、CAGR **27.12%**、年化波动 **8.99%**、
+> 最大回撤 **-4.69%**。详见 `FACTOR13_RISK_HARDENING_REPORT.md`。
+> 两段日期不同，不能把差异全部归因于风险上限。
+>
+> **2026-12-22 正式采用 v2 为默认；同窗口重跑（数据截至 2026-12-20）：**
+> v1 无 reversal cap：Sharpe **2.738**、CAGR 25.72%、最大回撤 -3.59%；
+> v2 25% cap：Sharpe **2.650**、CAGR 26.22%、最大回撤 -4.69%。
+> 风险上限把 reversal_flow 平均风险贡献从 39.29% 降到 22.50%，
+> 但同窗口 Sharpe 下降、回撤变差。详见
+> `FACTOR13_SAME_WINDOW_COMPARISON_20261220.md`。
 
 | 指标 | 新默认 13 因子 | 同窗口旧默认 11 因子 | 同 fold 11 因子 refit |
 |---|---:|---:|---:|
@@ -40,7 +58,7 @@ cluster。当前回测使用 **2023-01-01 → 2026-12-19** 的 8 折 expanding w
 |---|---|---:|---:|
 | carry | `spot_perp_carry` | 50% | — |
 | trend | `turtle`, `quality_momentum_lowvol`, `regime_trend_blend`, `multihorizon_trend`, `keltner_breakout`, `dual_momentum`, `range_expansion`, `momentum` | 50% | 45% |
-| reversal_flow | `triple_reversion_flow` | 25% | — |
+| reversal_flow | `triple_reversion_flow` | 25% | **25%（2026-12-21 新增）** |
 | low_beta | `low_beta_trend` | 10% | — |
 | **p_top30** | 新增：Quandora Participation P | **20%** | **20%** |
 | **vwap_event** | 新增：VWAP-dip event ensemble | **20%** | **20%** |
@@ -50,6 +68,13 @@ cluster。当前回测使用 **2023-01-01 → 2026-12-19** 的 8 折 expanding w
 - 权重再平滑：100 次 circular block bootstrap，20 日 block，seed 42。
 - 波动率目标：年化 10%，60 日回看，scale `[0.5, 1.5]`，只用 t-1 及以前数据。
 - 成本：组合层 5 bps allocation turnover；各 sleeve 自身成本与 funding 已计入 sleeve 收益。
+- 2026-12-21 风控候选：冻结原配置为 `config/factor_portfolio_frozen_20261220.yaml`，
+  新候选加入 `reversal_flow` 25% 风险贡献上限。该改动是风险控制，不是 alpha 调参；
+  结果需用新数据重新生成，旧报告的 2.739 仍属于冻结基线。
+- 组合回放必须区分 **sleeve target gross** 与 **实际 symbol gross**：最后一天仅 carry 的
+  symbol gross 就约为权益的 `45.69% × 1.5 × 2.0 = 137%`，不能用 “target gross 1.5”
+  代替真实名义敞口。`scripts/replay_factor13_contract.py` 会报告同账户 cross margin 与
+  现货全额抵押 + 永续独立钱包两种口径。
 
 ### 两个新增 alpha sleeve
 
@@ -368,9 +393,16 @@ python scripts/build_momentum_factor.py --cache-dir data/historical \
 # 3) 默认 13 因子 walk-forward 优化与回测（首测 2023-01-01，8 折）
 python scripts/optimize_factor_portfolio.py --results-dir results/factor13_default_20261220
 
-# 4) 测试
+# 4) 压力测试、组合级合约回放与最小审计包
+python scripts/stress_factor_portfolio.py --results-dir results/factor13_default_20261220
+python scripts/replay_factor13_contract.py --results-dir results/factor13_default_20261220
+python scripts/build_factor13_audit.py --results-dir results/factor13_default_20261220 \
+  --event-config results/hf_event_binance_to_now_20261220_config.json
+
+# 5) 测试
 pytest tests/test_factor_optimizer.py tests/test_factor_portfolio.py \
-  tests/test_hf_event_carry.py tests/test_factor_zoo.py tests/test_factor_live_shadow.py -q
+  tests/test_hf_event_carry.py tests/test_factor_zoo.py tests/test_factor_live_shadow.py \
+  tests/test_factor_stress.py tests/test_factor_live_targets.py -q
 ```
 
 输出（`results/factor13_default_20261220/`）：
@@ -381,6 +413,11 @@ pytest tests/test_factor_optimizer.py tests/test_factor_portfolio.py \
 - `factor_details.csv` — 每个因子的 Sharpe、CAGR、回撤、贡献、fold 稳定性
 - `factor_correlation_13.csv` — 13×13 日收益相关性
 - `factor_contribution_by_year_bp.csv` — 分年贡献
+- `factor13_stress_report.json` — 样本协方差/下行协方差/压力期协方差的风险贡献与情景损失
+- `factor13_contract_replay.json` — 同账户 cross margin 与现货全额抵押/永续独立钱包的
+  实际 gross、保证金占用、强平与成交统计
+- `artifacts/factor13_audit_20261220.zip` — 最新 v2 默认审计包与 SHA-256 清单
+- `artifacts/factor13_compare_20261220.zip` — 同窗口 v1/v2 对比表
 
 复现旧 11 因子版本（仅用于历史对照）：
 

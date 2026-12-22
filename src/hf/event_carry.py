@@ -57,6 +57,19 @@ def _sharpe(x: pd.Series, periods: float) -> float:
     return float(x.mean() / x.std() * math.sqrt(periods))
 
 
+def validation_window(
+    returns: pd.Series, val_start: pd.Timestamp, test_start: pd.Timestamp
+) -> pd.Series:
+    """Return validation returns with the first test bar excluded.
+
+    ``Series.loc[a:b]`` is inclusive on both ends.  The walk-forward test window
+    starts at ``test_start``, so leaving that row in the validation score would
+    leak one test observation into model selection.
+    """
+    window = returns.loc[val_start:test_start]
+    return window.iloc[:-1] if len(window) else window
+
+
 @dataclass(frozen=True)
 class EventEnsembleConfig:
     """Walk-forward configuration for the VWAP-dip event ensemble."""
@@ -219,7 +232,8 @@ def run_event_ensemble(
     for i, (val_start, test_start, test_end) in enumerate(folds):
         # Selection uses ONLY the validation window (never the test window).
         val_scores = {
-            cfg: _sharpe(returns[cfg].loc[val_start:test_start], 365 * 24) for cfg in config.grid
+            cfg: _sharpe(validation_window(returns[cfg], val_start, test_start), 365 * 24)
+            for cfg in config.grid
         }
         selected = sorted(val_scores, key=val_scores.get, reverse=True)[: config.top_k]
         part = pd.concat([returns[cfg].loc[test_start:test_end] for cfg in selected], axis=1)

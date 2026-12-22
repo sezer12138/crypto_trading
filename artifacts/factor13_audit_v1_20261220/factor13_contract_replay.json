@@ -1,0 +1,42 @@
+{
+  "as_of": "2026-12-19",
+  "date_range": [
+    "2023-01-01",
+    "2026-12-19"
+  ],
+  "same_account_cross": {
+    "sharpe": 2.368636983262313,
+    "cagr_pct": 23.68498151076821,
+    "annual_vol_pct": 9.151814074499072,
+    "max_drawdown_pct": -5.016637489192199,
+    "total_return_pct": 132.66906356117278,
+    "avg_daily_bps": 5.93899322761618,
+    "initial_capital": 10000.0,
+    "final_equity": 23266.906356117383,
+    "avg_gross_leverage": 1.3933764066606833,
+    "max_gross_leverage": 1.856904699228485,
+    "avg_margin_utilization": 0.2786752813321367,
+    "max_margin_utilization": 0.3713809398456972,
+    "liquidation_count": 0.0,
+    "rejection_count": 0.0,
+    "total_trading_fees": 1272.407960350838,
+    "total_funding_cost": -1814.2983806308919
+  },
+  "spot_cash_plus_perp_wallet": {
+    "status": "failed",
+    "reason": "separate wallet equity depleted at collateral iteration 2; min spot=7000.00, min perp=0.00",
+    "spot_capital_share": 0.7,
+    "perp_capital_share": 0.30000000000000004,
+    "max_spot_target_gross": 0.6859999999999999,
+    "max_perp_target_gross": 1.0532127815155596,
+    "target_scale": 0.939686440281244,
+    "full_target_feasible": false,
+    "collateral_iterations": 0,
+    "collateral_iteration_max_diff": null
+  },
+  "notes": [
+    "same_account_cross is the existing synthetic-spot approximation.",
+    "spot_cash_plus_perp_wallet uses 1x spot collateral and a separate 5x perp wallet.",
+    "The event sleeve is sampled at 23:00 UTC on daily bars; intraday event margin is not modeled."
+  ]
+}

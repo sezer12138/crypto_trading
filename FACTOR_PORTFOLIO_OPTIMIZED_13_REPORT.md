@@ -1,5 +1,11 @@
 # 优化 13 因子多因子组合 — 默认策略回测报告
 
+> **Status note (2026-12-21).** This report describes the frozen
+> `factor13_candidate_v1` baseline through 2026-12-19. The current candidate
+> (`factor13_candidate_v2_20261221`) adds a 25% `reversal_flow` risk-contribution
+> cap and is documented in `FACTOR13_RISK_HARDENING_REPORT.md`. The 2.739 Sharpe
+> below is not the result of the risk-hardened candidate.
+
 数据截至 **2026-12-19（最后一个完整 UTC 日）**；报告生成 2026-12-20。
 2026-12-20 起，默认策略由“11 因子 + trend 风险上限 45%”切换为
 “11 因子 + P top-30 + VWAP-dip event”的 13 因子组合。

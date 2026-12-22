@@ -1,0 +1,6 @@
+scenario,description,horizon_days,cumulative_return_pct,worst_day_pct,max_drawdown_pct
+funding_reversal,Carry earns -10 bp/day for the full horizon instead of positive funding.,60,-4.128133182425731,-0.07023799939996081,-4.128133182425731
+basis_blowout,One-day 5% adverse basis move in the spot-perp carry sleeve.,5,-3.5118999699980447,-3.5118999699980407,-3.5118999699980447
+alt_crash,"One-day 10% shock to P top-30, VWAP event and triple reversal/flow.",5,-6.311438966888305,-6.311438966888301,-6.311438966888305
+vwap_stop_streak,VWAP event loses 3% per day for five consecutive days.,10,-3.5294555233430502,-0.7160731474236978,-3.5294555233430502
+combined,"Negative carry, a one-day alt crash and a five-day VWAP stop streak.",60,-13.397677310931444,-7.097750113711959,-13.397677310931444

@@ -1,0 +1,104 @@
+# Current default (promoted 2026-12-20): 13-sleeve multi-factor portfolio.
+# Eleven core sleeves in four clusters plus two separately capped alpha clusters:
+# P top-30 (hold 3 days) and the VWAP-dip event ensemble.
+# Cluster weight caps + cluster risk-contribution caps + Ledoit-Wolf shrinkage +
+# within-cluster ERC + capped cluster max Sharpe + circular block bootstrap +
+# causal 10% volatility target, validated by expanding walk-forward and CPCV.
+name: optimized_13_cluster_alt_alpha_walkforward
+status: same_window_v1_rerun
+frozen_at: 2026-12-20
+prospective_start: 2026-12-20
+note: Exact copy of the promoted 13-factor default before the 2026-12-21 risk hardening.
+  Do not retune this file; it is the comparison baseline.
+method: walk_forward_cluster_risk_cap_alt_alpha_vol_target
+as_of: '2026-12-20'
+promoted: 2026-12-20
+allocation_cost_bps: 5.0
+clusters:
+  carry:
+  - spot_perp_carry
+  trend:
+  - turtle
+  - quality_momentum_lowvol
+  - regime_trend_blend
+  - multihorizon_trend
+  - keltner_breakout
+  - dual_momentum
+  - range_expansion
+  - momentum
+  reversal_flow:
+  - triple_reversion_flow
+  low_beta:
+  - low_beta_trend
+  p_top30:
+  - p_top30
+  vwap_event:
+  - vwap_event
+cluster_caps:
+  carry: 0.5
+  trend: 0.5
+  reversal_flow: 0.25
+  low_beta: 0.1
+  p_top30: 0.2
+  vwap_event: 0.2
+cluster_risk_caps:
+  trend: 0.45
+  p_top30: 0.2
+  vwap_event: 0.2
+covariance: ledoit_wolf_scaled_identity
+within_cluster: erc
+between_cluster: capped_max_sharpe_with_risk_contribution_caps
+bootstrap:
+  n_boot: 100
+  block_length: 20
+  seed: 42
+walk_forward:
+  first_test: 2023-01-01
+  training_start: 2022-04-16
+  step_months: 6
+  expanding: true
+  n_folds: 8
+volatility_target:
+  target_vol: 0.1
+  lookback: 60
+  lower_scale: 0.5
+  upper_scale: 1.5
+alt_alpha:
+  p_top30:
+    description: Quandora participation P, point-in-time top-30, hold 3 days
+    holding_days: 3
+    allocation_cost_bps: 7.0
+  vwap_event:
+    description: walk-forward top-8 VWAP-dip event ensemble
+    top_k: 8
+    allocation_cost_bps: 14.0
+weights:
+  turtle: 0.005256919909569622
+  spot_perp_carry: 0.45687764380061874
+  triple_reversion_flow: 0.1702066666431212
+  quality_momentum_lowvol: 0.006041186565256091
+  regime_trend_blend: 0.010059812315571926
+  low_beta_trend: 0.020511204994010816
+  multihorizon_trend: 0.0031721427716512366
+  keltner_breakout: 0.0033878828023959635
+  dual_momentum: 0.01197811273715364
+  range_expansion: 0.013684973384647409
+  momentum: 0.020390117683549248
+  p_top30: 0.1176815288507516
+  vwap_event: 0.16075180754170268
+average_walk_forward_weights:
+  turtle: 0.005712766865023258
+  spot_perp_carry: 0.42799345708328257
+  triple_reversion_flow: 0.19200610834679177
+  quality_momentum_lowvol: 0.008508669351115421
+  regime_trend_blend: 0.01146720649472635
+  low_beta_trend: 0.03624245931391399
+  multihorizon_trend: 0.003621770987291976
+  keltner_breakout: 0.004376019621222341
+  dual_momentum: 0.013684381865500356
+  range_expansion: 0.015677407115881073
+  momentum: 0.022699058829510756
+  p_top30: 0.0891978906467486
+  vwap_event: 0.16881280347899155
+last_volatility_scale: 1.5
+rerun_of: factor_portfolio_frozen_20261220.yaml
