@@ -38,7 +38,6 @@ from strategies.momentum_profiles import build_momentum_strategy  # noqa: E402
 
 MOMENTUM_SYMBOLS = ("BTCUSDT", "ETHUSDT", "SOLUSDT")
 START = pd.Timestamp("2020-01-01", tz="UTC")
-END = pd.Timestamp("2026-12-19", tz="UTC")
 
 
 def _run_coin(symbol: str, cache_dir: Path) -> tuple[pd.Series, dict]:
@@ -52,7 +51,7 @@ def _run_coin(symbol: str, cache_dir: Path) -> tuple[pd.Series, dict]:
     )
     result = engine.run_backtest(frame, strategy, coin=symbol)
     equity = result.equity_curve.resample("1D").last().dropna()
-    equity = equity.loc[START:END]
+    equity = equity.loc[START:]
     daily = equity.pct_change()
     return daily, {
         "total_return_pct": float((equity.iloc[-1] / equity.iloc[0] - 1.0) * 100.0),
@@ -82,7 +81,8 @@ def main() -> int:
         returns[symbol] = daily
         per_symbol[symbol] = metrics
 
-    panel = pd.DataFrame(returns).reindex(pd.date_range(START, END, freq="D", tz="UTC"))
+    end = max(series.index.max() for series in returns.values())
+    panel = pd.DataFrame(returns).reindex(pd.date_range(START, end, freq="D", tz="UTC"))
     momentum = panel.mean(axis=1, skipna=True)
     momentum.iloc[0] = 0.0
     equity = (1.0 + momentum).cumprod() * 10_000.0
@@ -93,7 +93,7 @@ def main() -> int:
             "BTC/ETH/SOL spot 1h with the default 1500h trend filter and 30% "
             "volatility target"
         ),
-        "window": [str(START.date()), str(END.date())],
+        "window": [str(START.date()), str(end.date())],
         "symbols": list(MOMENTUM_SYMBOLS),
         "per_symbol": per_symbol,
         "combined": series_metrics(momentum),

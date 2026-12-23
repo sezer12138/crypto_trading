@@ -124,7 +124,7 @@ def test_advance_shadow_marks_next_day_and_is_idempotent(tmp_path: Path) -> None
 def test_last_fold_shadow_targets_match_published_backtest() -> None:
     result = validate_last_fold(state_dir=None)
     assert result["ok"] is True
-    assert result["n_days"] == 172
+    assert result["n_days"] == 175
     assert result["checks"]["max_abs_return_diff"] < 1e-9
 
 
