@@ -178,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                         state["last_target_signature"] = signature
                         state["last_executed_at"] = datetime.now(timezone.utc).isoformat()
                         _save_state(state_path, state)
+                        last_attempt = 0.0
                         log(f"executed target {signature['target_date']}")
                     else:
                         log(f"executor failed (exit={returncode}); retry after {args.retry}s")

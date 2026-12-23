@@ -133,3 +133,44 @@ def test_scheduler_does_not_import_binance_clients() -> None:
         elif isinstance(node, ast.ImportFrom):
             imported.append(node.module or "")
     assert not any("binance" in name.lower() for name in imported)
+
+
+def test_loop_runs_again_immediately_after_success(tmp_path, monkeypatch) -> None:
+    scheduler = _load_scheduler()
+    monkeypatch.setattr(scheduler, "LOG_PATH", tmp_path / "scheduler.log")
+    monkeypatch.setattr(scheduler, "EXECUTOR_LOG_PATH", tmp_path / "executor.log")
+    current = {"sig": {"target_date": "2026-12-23", "sha256": "a" * 64, "mtime_ns": 1}}
+    next_sig = {"target_date": "2026-12-23", "sha256": "a" * 64, "mtime_ns": 2}
+    monkeypatch.setattr(scheduler, "target_signature", lambda *args, **kwargs: current["sig"])
+    calls: list[int] = []
+
+    def fake_executor(args):
+        calls.append(1)
+        if len(calls) == 1:
+            # A new target is published right after the previous successful run.
+            current["sig"] = next_sig
+        return 0
+
+    monkeypatch.setattr(scheduler, "_run_executor", fake_executor)
+    sleeps: list[int] = []
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) >= 2:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(scheduler.time, "sleep", fake_sleep)
+    rc = scheduler.main(
+        [
+            "--state-dir",
+            str(tmp_path / "okx"),
+            "--shadow-dir",
+            str(tmp_path / "shadow"),
+            "--interval",
+            "1",
+            "--retry",
+            "300",
+        ]
+    )
+    assert rc == 0
+    assert len(calls) == 2
