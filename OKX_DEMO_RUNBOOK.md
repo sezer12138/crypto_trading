@@ -28,7 +28,28 @@ Quick read-only check (verifies the key, account mode, targets and plan):
 python scripts/run_factor_okx_demo.py --check
 ```
 
-## 2. Command cheat sheet
+## 2. One-command launch (recommended)
+
+```bash
+python scripts/run_okx_demo_stack.py
+```
+
+This single foreground command starts all three components in the right order:
+
+1. `run_factor_live_scheduler.py` — shared data/target refresh (also drives Binance testnet),
+2. `run_factor_okx_demo_scheduler.py` — OKX demo execution on target changes,
+3. `run_factor_okx_demo_dashboard.py` — read-only dashboard at http://127.0.0.1:8766/.
+
+Ctrl-C stops all three. It refuses to start if the stack is already running or the
+dashboard port/old scheduler locks are held, and manages the PID files for you. Options:
+`--no-dashboard`, `--port 8766`, `--no-shared-scheduler` (special setups only),
+`--dry-run` (print child commands). Logs go to `logs/factor13_scheduler.out`,
+`logs/factor13_okx_demo_scheduler.out`, `logs/factor13_okx_demo_dashboard.out` and
+`logs/factor13_okx_demo_stack.log`.
+
+The individual commands below remain available for debugging.
+
+## 3. Command cheat sheet
 
 ```bash
 # Read-only: account, targets, latest plan. No orders.
@@ -56,7 +77,7 @@ python scripts/run_factor_okx_demo_scheduler.py --once
 `--once` is one cycle and exits. `run_factor_okx_demo_scheduler.py` without `--once` is
 the long-running process.
 
-## 3. Normal operating sequence
+## 4. Normal operating sequence
 
 1. `--check` must pass.
 2. `--once` to inspect the dry-run plan.
@@ -71,7 +92,7 @@ or recompute the strategy; the existing factor scheduler still produces
 scheduler only consumes those files and calls the OKX executor. It places no Binance
 orders and imports no Binance exchange client.
 
-## 4. Optional flags
+## 5. Optional flags
 
 Executor:
 
@@ -103,7 +124,7 @@ Scheduler:
 python scripts/run_factor_okx_demo_scheduler.py --interval 30 --retry 300
 ```
 
-## 5. Files and logs
+## 6. Files and logs
 
 OKX demo runtime files live in `data/live/factor13_okx_demo/`:
 
@@ -130,7 +151,7 @@ Re-run the current target: stop the scheduler, delete
 `data/live/factor13_okx_demo/scheduler_state.json`, then start it again. Without that file
 the scheduler treats the current target as new and runs the executor once.
 
-## 6. Safety behavior
+## 7. Safety behavior
 
 - The client always sends `x-simulated-trading: 1`; there is no live switch.
 - Execution refuses on the wrong account/position mode, open OKX orders, or insufficient
@@ -146,7 +167,7 @@ the scheduler treats the current target as new and runs the executor once.
   renormalized. Use `--no-fill-missing` to disable the substitution.
 - The spot carry leg is optional but default-on: `--no-spot-carry` sends SWAP legs only.
 
-## 7. Common errors
+## 8. Common errors
 
 | Message / code | Meaning and action |
 |---|---|

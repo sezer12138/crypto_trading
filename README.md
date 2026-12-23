@@ -238,6 +238,16 @@ not use any Binance exchange client or write any Binance testnet plan or order f
 Command reference, file locations and troubleshooting:
 [OKX_DEMO_RUNBOOK.md](OKX_DEMO_RUNBOOK.md).
 
+**一键启动（推荐）：**
+
+```bash
+python scripts/run_okx_demo_stack.py
+```
+
+这一个命令会同时启动 shared factor scheduler（数据/target 刷新）、OKX demo scheduler 和
+OKX dashboard（默认 http://127.0.0.1:8766/）；Ctrl-C 会一起停掉三者，日志、PID 文件和
+停止清理都由它管理。`--no-dashboard` 可不开网页，`--dry-run` 只打印子命令。
+
 - Credentials: put `OKX_DEMO_API_KEY`, `OKX_DEMO_API_SECRET`, and
   `OKX_DEMO_API_PASSPHRASE` in the root `.env` (names are also in `.env.example`).
   The OKX demo lane never reads `BINANCE_*` or the Momentum lane's `OKX_API_*` names.
