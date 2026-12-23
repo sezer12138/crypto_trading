@@ -39,6 +39,7 @@ from factor_live.okx_demo_client import (  # noqa: E402
     client_from_env,
     format_size,
 )
+from factor_live.okx_substitutions import apply_p_top30_substitutions  # noqa: E402
 from factor_live.shadow import (  # noqa: E402
     DEFAULT_RESULTS_DIR,
     DEFAULT_STATE_DIR,
@@ -79,6 +80,12 @@ def parse_args() -> argparse.Namespace:
         action=argparse.BooleanOptionalAction,
         default=True,
         help="also trade the spot carry leg on the same OKX demo account",
+    )
+    parser.add_argument(
+        "--fill-missing",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="fill missing p_top30 slots from next-ranked OKX-tradable candidates",
     )
     parser.add_argument(
         "--skip-target-expansion", action="store_true", help="use an existing symbol target CSV"
@@ -188,6 +195,14 @@ def main() -> int:
         raise SystemExit(f"OKX demo account has no positive totalEq (USD): {equity}")
 
     raw_swaps = client.get_instruments("SWAP")
+    substitutions: list[dict] = []
+    if args.fill_missing:
+        weights, substitutions = apply_p_top30_substitutions(
+            weights,
+            available_inst_ids=set(raw_swaps),
+            decision_date=state.last_decision_date,
+            sleeve_weights=state.target_weights,
+        )
     mark_prices = client.get_mark_prices("SWAP")
     current_positions = net_swap_positions(client.get_positions("SWAP"))
     plan, swap_instruments = plan_swap_rebalance(
@@ -242,6 +257,13 @@ def main() -> int:
         "positions_swap_contracts": current_positions,
         "leverage": args.leverage,
         "max_gross": args.max_gross,
+        "fill_missing": bool(args.fill_missing),
+        "substitutions": substitutions,
+        "effective_futures_weights": {
+            str(symbol): float(weight)
+            for symbol, weight in weights.items()
+            if abs(float(weight)) > 1e-15
+        },
         "spot_plan": spot_payload,
         "target_gross_before_cap": plan.target_gross_before_cap,
         "target_gross": plan.target_gross,

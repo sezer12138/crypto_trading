@@ -195,6 +195,7 @@ def _last_plan_payload(state_dir: Path) -> dict:
             "generated_at": None,
             "orders": [],
             "skipped": [],
+            "substitutions": [],
             "n_orders": None,
             "n_spot_orders": None,
         }
@@ -235,6 +236,7 @@ def _last_plan_payload(state_dir: Path) -> dict:
         "n_orders": plan.get("n_orders"),
         "n_spot_orders": spot_plan.get("n_orders"),
         "skipped": plan.get("skipped") or [],
+        "substitutions": payload.get("substitutions") or [],
         "orders": orders,
     }
 
@@ -252,6 +254,12 @@ def build_snapshot(
     state = _json(shadow_dir / "state.json")
     last_plan = _json(state_dir / "okx_demo_last_plan.json")
     targets = _read_targets(state, shadow_dir)
+    effective_series: pd.Series | None = None
+    effective_weights = last_plan.get("effective_futures_weights")
+    if isinstance(effective_weights, dict) and last_plan.get("shadow_target_date") == state.get(
+        "next_target_date"
+    ):
+        effective_series = pd.Series(effective_weights, dtype=float).fillna(0.0)
 
     config = client.get_account_config()
     account = normalize_balance(client.get_account_balance())
@@ -261,6 +269,8 @@ def build_snapshot(
     marks = client.get_mark_prices("SWAP")
 
     futures_weights = targets["futures_weight"].astype(float)
+    if effective_series is not None:
+        futures_weights = effective_series
     target_by_inst: dict[str, float] = {}
     for symbol, weight in futures_weights.items():
         if abs(float(weight)) <= 1e-12:

@@ -87,6 +87,9 @@ python scripts/run_factor_okx_demo.py --once \
 - `--skip-target-expansion` uses an existing target CSV; `--target-csv PATH` overrides it.
 - `--leverage` (default 5) is set per SWAP symbol before ordering; `--max-gross`
   (default 4.0) caps the target gross weight uniformly.
+- `--fill-missing` (default true) fills missing p_top30 slots from the next same-side
+  candidate in the p_top30 top-30 ADV universe, at the ranking date that formed the held
+  bucket. `--no-fill-missing` restores the old "leave the weight in cash" behaviour.
 
 Dashboard:
 
@@ -134,9 +137,13 @@ the scheduler treats the current target as new and runs the executor once.
   free USDT for the spot BUY leg.
 - Orders use `clOrdId` idempotency (`f13okx<date><digest>` / `f13okxs<date><digest>`) and
   are not retried automatically after an ambiguous network error.
-- OKX demo lists fewer SWAPs than live (currently 193 vs 571). Targets without a demo
-  instrument (currently APT/FET/UNI) are skipped as `unavailable_in_demo` and their
-  weight stays in cash; the rest of the plan is not renormalized.
+- OKX demo lists fewer SWAPs than live (currently 193 vs 571). Missing **p_top30** slots
+  are filled by default from the next same-side candidate in the same top-30 ADV ranking
+  (subject to the three-day hold); the mapping and moved weight are written to the
+  `substitutions` field of `okx_demo_last_plan.json` and shown on the dashboard.
+  Targets from other sleeves (for example `triple_reversion_flow`) remain
+  `unavailable_in_demo` and their weight stays in cash. The rest of the plan is not
+  renormalized. Use `--no-fill-missing` to disable the substitution.
 - The spot carry leg is optional but default-on: `--no-spot-carry` sends SWAP legs only.
 
 ## 7. Common errors
@@ -153,5 +160,5 @@ the scheduler treats the current target as new and runs the executor once.
 | `spot BUY orders need ... USDT` | Add USDT to the demo account or run with `--no-spot-carry`. |
 | `refusing execution: open OKX SWAP orders exist` | Cancel/reconcile pending orders first; the runner will not stack orders. |
 | `no pending shadow target` | The shared factor target does not exist yet; run the existing factor pipeline (`run_factor_shadow.py --once` / `run_factor_targets.py --json`). |
-| `unavailable_in_demo` in `skipped` | OKX demo has no SWAP for that target; the weight stays in cash. |
+| `unavailable_in_demo` in `skipped` | OKX demo has no SWAP for that target; p_top30 slots are substituted by default, other sleeves stay in cash. |
 | `Dashboard fetch error: ...` | Verify `.env` credentials, then rerun `--check`; check the dashboard is on port 8766 and the scheduler is not needed for the page. |

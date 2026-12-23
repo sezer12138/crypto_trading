@@ -55,6 +55,7 @@ button{background:#193653;color:white;border:1px solid #2a5277;border-radius:7px
 <div class="panel"><h2>Spot Carry Leg <span class="muted" id="spoteq"></span></h2><div class="scroll"><table id="spot"></table></div></div>
 <div class="panel"><h2>Last Plan <span class="muted" id="planmeta"></span></h2><div class="scroll"><table id="plan"></table></div></div>
 <div class="panel"><h2>Skipped Targets</h2><div class="scroll"><table id="skipped"></table></div></div>
+<div class="panel"><h2>Symbol Substitutions <span class="muted" id="submeta"></span></h2><div class="scroll"><table id="substitutions"></table></div></div>
 <div class="panel"><h2>Recent Orders</h2><div class="scroll"><table id="orders"></table></div></div>
 <div class="footer">This dashboard is local and read-only. It never displays API keys and never submits orders.<span id="generated"></span></div>
 </div>
@@ -109,6 +110,9 @@ function render(d){
  if($('planmeta')) $('planmeta').textContent=' · generated ' + (lp.generated_at||'—') + ' · target ' + (lp.shadow_target_date||'—') + ' · skipped ' + ((lp.skipped||[]).length);
  table('plan',['Venue','Symbol','Side','Qty','Unit','Notional'],(lp.orders||[]).map(o=>`<tr><td>${esc(o.venue)}</td><td>${esc(o.symbol)}</td><td>${esc(o.side)}</td><td>${n(o.quantity,6)}</td><td>${esc(o.unit)}</td><td>${n(o.order_notional)}</td></tr>`).join(''));
  table('skipped',['Symbol','Target W','Reason'],(lp.skipped||[]).map(s=>`<tr><td>${esc(s.symbol)}</td><td>${pct(s.target_weight)}</td><td>${esc(s.reason)}</td></tr>`).join(''));
+ const subs=lp.substitutions||[];
+ if($('submeta')) $('submeta').textContent=subs.length?' · '+subs.length+' missing p_top30 slots filled from same-side next-ranked candidates':'';
+ table('substitutions',['Missing','Substitute','Side','Weight','Rank','Ranking date'],subs.map(s=>`<tr><td>${esc(s.missing_symbol)}</td><td>${esc(s.substitute_symbol)}</td><td>${esc(s.side)}</td><td>${pct(s.weight)}</td><td>${n(s.rank,0)}</td><td>${esc(s.ranking_date)}</td></tr>`).join(''));
  table('orders',['Time','Venue','Symbol','Side','Qty','Unit','Status','Order ID'],(d.recent_orders||[]).slice().reverse().map(o=>`<tr><td>${esc(o.ts)}</td><td>${esc(o.venue||'')}</td><td>${esc(o.symbol)}</td><td>${esc(o.side)}</td><td>${n(o.quantity,6)}</td><td>${esc(o.unit||'')}</td><td>${esc(o.status)}</td><td>${esc(o.order_id)}</td></tr>`).join(''));
  if(d.pnl) $('pnlmeta').textContent=' · baseline ' + n(d.pnl.baseline_total_equity) + ' USD · ' + (d.pnl.baseline_launched_at||'');
  const a=d.account||{}, t=d.targets||{};

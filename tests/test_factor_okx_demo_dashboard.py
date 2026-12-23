@@ -263,3 +263,32 @@ def test_dashboard_modules_do_not_import_binance_clients() -> None:
             elif isinstance(node, ast.ImportFrom):
                 imported.append(node.module or "")
         assert not any("binance" in name.lower() for name in imported), relative
+
+
+def test_snapshot_uses_effective_weights_and_exposes_substitutions(tmp_path) -> None:
+    _write_inputs(tmp_path)
+    plan_path = tmp_path / "okx" / "okx_demo_last_plan.json"
+    payload = json.loads(plan_path.read_text())
+    payload["substitutions"] = [
+        {
+            "missing_symbol": "APTUSDT",
+            "substitute_symbol": "SUIUSDT",
+            "side": "short",
+            "weight": -0.01,
+            "rank": 3,
+            "ranking_date": "2026-12-20",
+        }
+    ]
+    payload["effective_futures_weights"] = {"BTCUSDT": 0.2, "ETHUSDT": -0.05}
+    plan_path.write_text(json.dumps(payload))
+
+    snapshot = build_snapshot(
+        FakeOKXDashboardClient(),
+        state_dir=tmp_path / "okx",
+        shadow_dir=tmp_path / "shadow",
+    )
+    by_symbol = {row["symbol"]: row for row in snapshot["positions"]}
+    assert by_symbol["BTC-USDT-SWAP"]["target_weight"] == pytest.approx(0.2)
+    assert "APT-USDT-SWAP" not in by_symbol
+    assert snapshot["targets"]["n_unavailable"] == 0
+    assert snapshot["last_plan"]["substitutions"][0]["substitute_symbol"] == "SUIUSDT"

@@ -252,10 +252,17 @@ Command reference, file locations and troubleshooting:
   used as the planner's USD notional per contract, and `lotSz` / `minSz` are enforced in
   contracts. Targets below the minimum order size are skipped and left as cash.
 - OKX demo publishes a smaller instrument universe than live (193 SWAPs in the current
-  demo response vs 571 live). Targets whose instrument is absent from the demo list are
-  skipped with reason `unavailable_in_demo` and left as cash; the rest of the plan is
-  unchanged. As of this writing APT/FET/UNI are absent. A held position whose instrument
-  is missing still fails loudly instead of being silently ignored.
+  demo response vs 571 live). For a missing **p_top30** slot the default OKX behaviour is
+  to fill it from the next same-side name in that sleeve's own top-30 ADV universe at the
+  ranking date that formed the held bucket (the sleeve has a three-day hold), skipping
+  names that are selected already or unavailable on OKX demo. The moved weight equals
+  the missing p_top30 contribution and both sides of the swap are recorded in
+  `substitutions` in `okx_demo_last_plan.json`. On the 2026-12-23 target this substituted
+  APT→NEAR, FET→SUI and WLD→XLM. Other sleeves (for example `triple_reversion_flow` UNI)
+  are still skipped as `unavailable_in_demo` and left as cash; the rest of the plan is
+  not renormalized. Use `--no-fill-missing` to disable substitution. This adjustment is
+  OKX-lane only and does not alter the shared symbol target CSV. A held position whose
+  instrument is missing still fails loudly instead of being silently ignored.
 - Equity basis is OKX `totalEq` (USD). Unlike Binance testnet's two accounts, spot and
   swaps share one OKX account: the spot carry leg is sized from the same equity and
   needs free USDT. If that is not available, execution refuses instead of silently
