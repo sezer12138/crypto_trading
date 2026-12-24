@@ -1,0 +1,56 @@
+{
+  "sample_day": "2026-07-01",
+  "instrument_okx": "BTC-USDT-SWAP",
+  "instrument_binance": "BTCUSDT perpetual",
+  "bars": 24,
+  "close_return_correlation": 0.9997140500651651,
+  "close_mean_abs_diff_bps": 0.8175063443079112,
+  "close_max_abs_diff_bps": 1.8421082929420685,
+  "high_mean_abs_diff_bps": 1.1927296488280226,
+  "low_mean_abs_diff_bps": 1.011358768819535,
+  "volume_correlation": 0.9756446468578622,
+  "okx_buy_share_min": 0.4210041455550438,
+  "okx_buy_share_max": 0.5833285190213466,
+  "funding_2026_11": [
+    {
+      "asset": "BTC",
+      "n": 89,
+      "okx_sum_pct": 0.37867991275305996,
+      "binance_sum_pct": 0.497691,
+      "diff_pct": -0.11901108724694004,
+      "correlation": 0.7110803552230258,
+      "mean_abs_diff_bp": 0.24083022948395502
+    },
+    {
+      "asset": "ETH",
+      "n": 89,
+      "okx_sum_pct": 0.10705408040643,
+      "binance_sum_pct": 0.27613200000000004,
+      "diff_pct": -0.16907791959357002,
+      "correlation": 0.7438211400555081,
+      "mean_abs_diff_bp": 0.31150750088699997
+    },
+    {
+      "asset": "SOL",
+      "n": 89,
+      "okx_sum_pct": 0.171511450453,
+      "binance_sum_pct": 0.21363900000000002,
+      "diff_pct": -0.042127549547000015,
+      "correlation": 0.886086117837585,
+      "mean_abs_diff_bp": 0.2582320033249663
+    }
+  ],
+  "limitations": [
+    "OKX public REST and static.okx.com are blocked from the research environment; static CloudFront and Tardis sample were used.",
+    "Tardis free sample provides only the first day of each month, not a continuous OKX history.",
+    "OKX candle API does not include per-symbol taker-buy volume required by P and triple_reversion_flow.",
+    "A full 13-factor OKX replication therefore cannot be produced from accessible data."
+  ],
+  "funding_2026_11_all20": {
+    "mean_diff_pct": -0.07969253358353948,
+    "median_diff_pct": -0.06763227801524499,
+    "mean_correlation": 0.6614815758267282,
+    "symbols": 20,
+    "table": "funding_2026_11_all20.csv"
+  }
+}
